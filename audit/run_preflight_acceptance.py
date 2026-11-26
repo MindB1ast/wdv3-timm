@@ -69,10 +69,12 @@ def main():
                     inputs[name] = opts['options'][0]
                 elif group == 'required':
                     link(name, kind)
-        if node_id == 'WDV3SaveResult':
+        if node_id in ('WDV3SaveResult', 'WDV3SaveRegionResults'):
             link('results_json', 'STRING')
         if node_id == 'WDV3Inspect':
             link('results', 'WDV3_RESULTS')
+        if node_id == 'WDV3ExportReport':
+            link('report', 'WDV3_REPORT')
         if node_id == 'WDV3SaveConfig':
             link('options', 'WDV3_OPTIONS')
         if node_id == 'WDV3PlanCalculations':

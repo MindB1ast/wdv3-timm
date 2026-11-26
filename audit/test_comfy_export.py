@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from PIL import Image
 from audit.test_comfy_nodes import PACKAGE
 
 save_result = importlib.import_module(f"{PACKAGE.__name__}.comfy_export").save_result
@@ -21,7 +23,110 @@ def region_export_fixture():
                 general={'blue_eyes': .95}, character={})
     return dict(image_id='image-a', full_image={'general': {'1girl': .95}, 'character': {}},
                 merged_tags={'general': {'1girl': .95, 'blue_eyes': .95}, 'caption': '1girl, blue_eyes'},
-                detectors={'person': [person], 'face': [face]}, decisions=[{'tag': 'blue_eyes'}])
+                 detectors={'person': [person], 'face': [face]}, decisions=[{'tag': 'blue_eyes'}])
+
+
+def mask_export_fixture():
+    pipeline = importlib.import_module(f'{PACKAGE.__name__}.comfy_evidence')
+    frame = region_export_fixture()
+    frame['image_size'] = [8, 6]
+    with Image.new('RGB', (8, 6), 'white') as image:
+        frame['image_png'] = pipeline.png(image)
+    for source, pixel in [('person', (0, 0)), ('face', (1, 1))]:
+        with Image.new('L', (8, 6)) as mask:
+            mask.putpixel(pixel, 255)
+            frame['detectors'][source][0]['mask_png'] = pipeline.png(mask)
+    frame['detectors']['face'][0]['depth'] = 2
+    return pipeline.Bundle.pack('results', dict(frames=[frame]))
+
+
+class MaskExportTests(unittest.TestCase):
+    def test_mask_links_keep_identity_and_pixels_after_moving_export(self):
+        fixture = mask_export_fixture()
+        [frame] = fixture.data()['frames']
+        frame['detectors']['../unsafe source'] = frame['detectors'].pop('person')
+        frame['detectors']['yolo'] = [dict(region_id=0, bbox=[0, 0, 1, 1], general={'hat': .9})]
+        bundle = type(fixture).pack('results', dict(frames=[frame, dict(frame, image_id='second')]))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'original'
+            path, _ = save_region_results(None, root, 'all', results=[bundle], include_masks=True,
+                                          result_index=-1)
+            first_json = Path(path).read_bytes()
+            save_region_results(None, root, 'all', results=[bundle], include_masks=True,
+                                result_index=-1, write_mode='overwrite')
+            self.assertEqual(Path(path).read_bytes(), first_json)
+            moved = root.rename(Path(folder) / 'moved')
+            images = json.loads((moved / Path(path).name).read_bytes())['images']
+            self.assertEqual([row['image_id'] for row in images], ['image-a', 'second'])
+            links = set()
+            for image in images:
+                records = {row['source']: row for row in image['regions']}
+                for source, tag, bbox, pixel in [
+                    ('../unsafe source', 'shirt', [0, 0, 8, 6], (0, 0)),
+                    ('face', 'blue eyes', [1, 1, 4, 4], (1, 1)),
+                ]:
+                    row = records[source]
+                    self.assertEqual((row['region_id'], row['bbox'], row['general']), (0, bbox, [tag]))
+                    asset = row['mask_asset']
+                    self.assertNotIn(asset, links)
+                    self.assertFalse(Path(asset).is_absolute())
+                    self.assertNotIn('..', Path(asset).parts)
+                    links.add(asset)
+                    with Image.open(moved / asset) as mask:
+                        self.assertEqual((mask.format, mask.mode, mask.size), ('PNG', 'L', (8, 6)))
+                        self.assertEqual(mask.getextrema(), (0, 255))
+                        self.assertEqual(mask.getbbox(), (*pixel, pixel[0] + 1, pixel[1] + 1))
+                self.assertNotIn('mask_asset', records['yolo'])
+            selected, _ = save_region_results(None, moved, 'face-only', results=[bundle],
+                include_masks=True, result_index=1, depth_mode='exact', depth_level=2)
+            [image] = json.loads(Path(selected).read_bytes())['images']
+            self.assertEqual(image['image_id'], 'second')
+            self.assertEqual([row['source'] for row in image['regions']], ['face'])
+            self.assertTrue((moved / image['regions'][0]['mask_asset']).is_file())
+
+    def test_masks_are_opt_in_and_legacy_json_is_unchanged(self):
+        fixture = mask_export_fixture()
+        [frame] = fixture.data()['frames']
+        encoded = [json.dumps(frame)]
+        with tempfile.TemporaryDirectory() as folder:
+            direct, _ = save_region_results(None, folder, 'direct', results=[fixture])
+            legacy, _ = save_region_results(encoded, folder, 'legacy')
+            self.assertEqual(Path(direct).read_bytes(), Path(legacy).read_bytes())
+            with self.assertRaisesRegex(ValueError, 'include_masks.*results'):
+                save_region_results(encoded, folder, 'invalid', include_masks=True)
+            no_regions, _ = save_region_results(None, folder, 'full-only', results=[fixture],
+                include_masks=True, include_regions=False)
+            self.assertNotIn('regions', json.loads(Path(no_regions).read_bytes())['images'][0])
+            self.assertEqual(len(list(Path(folder).iterdir())), 3)
+
+    def test_skip_and_failed_overwrite_leave_previous_export_intact(self):
+        fixture = mask_export_fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            opts = dict(results=[fixture], include_masks=True)
+            path, _ = save_region_results(None, root, 'result', **opts)
+            snapshot = {item.relative_to(root): item.read_bytes() for item in root.rglob('*') if item.is_file()}
+            [frame] = fixture.data()['frames']
+            frame['detectors']['person'][0]['mask_png'] = frame['detectors']['face'][0]['mask_png']
+            changed = type(fixture).pack('results', dict(frames=[frame]))
+            opts['results'] = [changed]
+            with self.assertRaises(FileExistsError):
+                save_region_results(None, root, 'result', **opts)
+            self.assertEqual(save_region_results(None, root, 'result', write_mode='skip', **opts), (path, 'skipped'))
+            self.assertEqual({item.relative_to(root) for item in root.rglob('*') if item.is_file()}, snapshot.keys())
+            with patch.object(Path, 'write_bytes', side_effect=OSError('mask write failed')):
+                with self.assertRaisesRegex(OSError, 'mask write failed'):
+                    save_region_results(None, root, 'result', write_mode='overwrite', **opts)
+                with self.assertRaisesRegex(OSError, 'mask write failed'):
+                    save_region_results(None, root, 'new', **opts)
+            self.assertFalse((root / 'new.regions.json').exists())
+            self.assertEqual({item.relative_to(root): item.read_bytes() for item in root.rglob('*') if item.is_file()},
+                             snapshot)
+            save_region_results(None, root, 'result', write_mode='overwrite', **opts)
+            self.assertNotEqual(Path(path).read_bytes(), snapshot[Path(path).relative_to(root)])
+            for relative, contents in snapshot.items():
+                if relative.suffix == '.png':
+                    self.assertEqual((root / relative).read_bytes(), contents)
 
 
 class RegionExportTests(unittest.TestCase):

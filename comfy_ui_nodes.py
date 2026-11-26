@@ -25,6 +25,7 @@ SAM_SOURCES = io.Custom("WDV3_SAM_SOURCES")
 SAM_REGIONS = io.Custom("WDV3_SAM_REGIONS")
 FILES = io.Custom("WDV3_FILES")
 MODEL = io.Custom("WDV3_MODEL")
+RESULTS = io.Custom("WDV3_RESULTS")
 
 LITERAL_HELP = (' Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; '
                 'пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.')
@@ -478,7 +479,7 @@ class WDSaveRegionResults(io.ComfyNode):
         return io.Schema(node_id='WDV3SaveRegionResults', display_name='WDV3 Save Compact JSON',
             category='WDV3/Output', is_output_node=True, is_input_list=True, not_idempotent=True,
             description='Сохраняет компактный JSON с тегами полного кадра, отдельных регионов или обоих. Общую строку тегов, оценки и историю можно добавить отдельно.',
-            inputs=[string_input('results_json', force_input=True, tooltip='Подключите выход results_json ноды тегирования или Merge Tag Sets. Имена принятых тегов учитывают настройку replace_underscores из Tagging Settings.'),
+            inputs=[string_input('results_json', force_input=True, optional=True, tooltip='Подключите results_json либо results. Строковый вход подходит для тегов, но не содержит пикселей масок.'),
                 string_input('output_directory', default=str(Path(folder_paths.get_output_directory()) / 'wdv3'), tooltip='Папка, в которой появится файл .regions.json.'),
                 string_input('filename', default='result', tooltip='Имя файла без пути и расширения. Например, person создаст person.regions.json.'),
                 io.Int.Input('result_index', default=0, min=-1, max=10000000, tooltip='Выберите изображение по позиции во входном списке. 0 сохраняет первое, 1 — второе, -1 — все в одном файле.'),
@@ -495,14 +496,18 @@ class WDSaveRegionResults(io.ComfyNode):
                 io.Combo.Input('depth_mode', options=['all', 'exact', 'up_to'], default='all', optional=True,
                     tooltip='all — все уровни. exact — только depth_level. up_to — уровни от 0 до depth_level включительно. Применяется вместе с include_full и include_regions.'),
                 io.Int.Input('depth_level', default=0, min=0, max=1000000, optional=True,
-                    tooltip='0 — полный кадр, 1 — регионы детекторов на полном кадре, 2 — их дети и так далее. Используется в режимах exact и up_to.')],
+                     tooltip='0 — полный кадр, 1 — регионы детекторов на полном кадре, 2 — их дети и так далее. Используется в режимах exact и up_to.'),
+                 RESULTS.Input('results', optional=True, tooltip='Подключите структурированный results вместо results_json. Этот вход необходим для PNG-масок.'),
+                 io.Boolean.Input('include_masks', default=False, optional=True,
+                     tooltip='Сохранить выбранные SAM-маски отдельными PNG исходного размера. Требуется вход results.')],
             outputs=[io.String.Output('json_path', tooltip='Путь к файлу компактного JSON.'),
                      io.String.Output('status', tooltip='Статус записи файла.')])
 
     @classmethod
-    def execute(cls, results_json, output_directory, filename, result_index, write_mode,
+    def execute(cls, results_json=None, *, output_directory, filename, result_index, write_mode,
                 include_full, include_scores, include_ratings, include_caption, include_aggregate, include_history,
-                include_regions=None, include_general=None, include_character=None, depth_mode=None, depth_level=None):
+                include_regions=None, include_general=None, include_character=None, depth_mode=None, depth_level=None,
+                results=None, include_masks=None):
         from .comfy_export import save_region_results
         path, status = save_region_results(results_json, output_directory[0], filename[0],
             result_index=result_index[0], write_mode=write_mode[0], include_full=include_full[0],
@@ -512,8 +517,44 @@ class WDSaveRegionResults(io.ComfyNode):
             include_general=True if include_general is None else include_general[0],
             include_character=True if include_character is None else include_character[0],
             depth_mode="all" if depth_mode is None else depth_mode[0],
-            depth_level=0 if depth_level is None else depth_level[0])
+            depth_level=0 if depth_level is None else depth_level[0],
+            results=results, include_masks=False if include_masks is None else include_masks[0])
         return io.NodeOutput(path, status, ui={'text': [f'{status}: {path}']})
+
+
+class WDSaveBatchResults(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(node_id='WDV3SaveBatchResults', display_name='WDV3 Save Batch Results',
+            category='WDV3/Output', is_output_node=True, not_idempotent=True,
+            description='Сохраняет готовые результаты всего батча без повторного тегирования: только caption, компактный или полный JSON.',
+            inputs=[RESULTS.Input('results', tooltip='Готовый results из Apply Filters или Merge Tag Sets.'),
+                    io.Combo.Input('content', options=['caption', 'compact_json', 'full_json'], default='caption'),
+                    io.Combo.Input('layout', options=['per_image', 'batch'], default='per_image'),
+                    io.Combo.Input('destination', options=['directory', 'alongside'], default='directory'),
+                    string_input('output_directory', default=str(Path(folder_paths.get_output_directory())/'wdv3'),
+                                 tooltip='Каталог для directory, например output/wdv3.'),
+                    string_input('filename', default='', tooltip='Основа имени, например review. Пусто: имя исходника, image_0001 без пути или batch для одного файла. Заданная основа нумеруется, если файлов несколько.'),
+                    string_input('prefix', default='', tooltip='Префикс без пути, например wd_.'),
+                    string_input('suffix', default='', tooltip='Суффикс перед расширением, например _review.'),
+                    string_input('extension', default='', tooltip='Например .caption; не меняет содержимое. Пусто: .txt, .regions.json или .json по профилю.'),
+                    io.Combo.Input('write_mode', options=['error', 'skip', 'overwrite'], default='error'),
+                    FILES.Input('files', optional=True, tooltip='Те же файлы из Image Folder в порядке results. Нужны для имён/подпапок, если results не содержит путей.'),
+                    string_input('source_root', default='', optional=True,
+                                 tooltip='Необязательный корень исходников, например C:/dataset. Для files автоматически берётся его корень.'),
+                    string_input('compact_options', default='{}', multiline=True, optional=True,
+                                 tooltip='Параметры compact_json, например {"include_scores": true, "depth_mode": "exact", "depth_level": 2}.'),
+                    io.Boolean.Input('include_masks', default=False, optional=True,
+                                     tooltip='Для JSON: отдельные полноразмерные SAM-маски PNG и относительные ссылки mask_asset.')],
+            outputs=[io.String.Output('paths', is_output_list=True),
+                     io.String.Output('statuses', is_output_list=True)])
+
+    @classmethod
+    def execute(cls, results, files=None, compact_options='{}', **settings):
+        from .comfy_batch_export import save_batch_results
+        outcomes = save_batch_results(results, files=files, compact_options=compact_options, **settings)
+        paths, statuses = map(list, zip(*outcomes))
+        return io.NodeOutput(paths, statuses, ui={'text': [f'{status}: {path}' for path, status in outcomes]})
 
 
 class WDPreview(io.ComfyNode):
@@ -678,7 +719,7 @@ class WDLoadConfig(io.ComfyNode):
 
 NODE_CLASSES = [WDTaggingOptions, WDRegionRules, WDYOLODetector, WDSAMLoader, WDSAMSource,
                 WDSAMSegment, WDLoadFolder, WDTagFolder, WDPreview, WDCombineDetectors, WDCombineSAMSources,
-                WDSaveConfig, WDLoadConfig, WDSaveResult, WDSaveRegionResults]
+                WDSaveConfig, WDLoadConfig, WDSaveResult, WDSaveRegionResults, WDSaveBatchResults]
 
 from .comfy_pipeline_nodes import NODE_CLASSES as PIPELINE_CLASSES
 NODE_CLASSES += PIPELINE_CLASSES

@@ -128,9 +128,9 @@ class WDExportReport(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id='WDV3ExportReport',display_name='WDV3 Export Report',category='WDV3/Output',
-            description="Сохраняет report из Inspect как автономный HTML с изображениями, подробный JSON и/или TXT. TXT общего caption доступен для итоговой стадии results; для локальных tag_sets, evidence и regions выбирайте HTML/JSON. Каждый экспорт получает отдельную папку.",
+            description="Сохраняет report из Inspect или results напрямую без предпросмотра. Доступны HTML, подробный JSON и TXT итогового caption. Каждый экспорт получает отдельную папку.",
             is_output_node=True,not_idempotent=True,
-            inputs=[REPORT.Input('report',
+            inputs=[REPORT.Input('report',optional=True,
                         tooltip='Отчёт из Inspect с изображениями и данными выбранной стадии. Для сохранения итогового TXT создавайте его из results; evidence подходит для анализа исходных оценок.'),string_input('output_directory',default=str(Path(folder_paths.get_output_directory())/'wdv3'),
                         tooltip='Папка сохранения на машине, где работает ComfyUI; при необходимости создаётся автоматически. Это папка, а не имя файла.'),
                     string_input('prefix',default='report',
@@ -138,14 +138,24 @@ class WDExportReport(io.ComfyNode):
                         tooltip='Сохранить подробные данные в JSON: оценки, регионы и сведения о результате. Формат результата и формат отчёта Inspect различаются.'),
                     io.Boolean.Input('save_html',default=True,
                         tooltip='Сохранить интерактивный HTML-отчёт с картинками, регионами, поиском и оценками. Открывайте report.html в браузере; при переносе сохраняйте рядом папку assets.'),io.Boolean.Input('save_txt',default=True,
-                        tooltip='Сохранить итоговые теги в текстовый файл TXT. Для Export Report нужен отчёт по results из Apply Filters или Merge Results; сырые evidence и геометрия regions не содержат итоговых тегов.')],
+                         tooltip='Сохранить итоговые теги в текстовый файл TXT. Нужны results или отчёт по results; сырые evidence и геометрия regions не содержат итоговых тегов.'),
+                    RESULTS.Input('results',optional=True,
+                         tooltip='Подключите results из Apply Filters, Merge Tag Sets или Merge Results вместо report. Inspect и его предпросмотр не нужны.')],
             outputs=[io.String.Output('json_path',
                         tooltip='Полный путь к сохранённому JSON. Пустая строка, если сохранение JSON выключено.'),io.String.Output('html_path',
                         tooltip='Полный путь к HTML-отчёту. Откройте в браузере; для переноса сохраните рядом assets. Пустая строка, если HTML выключен.'),io.String.Output('txt_path',
-                        tooltip='Путь к tags.txt: одна строка итоговых тегов на изображение. Для этого формата Inspect должен получать results. Пустая строка, если TXT выключен.')])
+                         tooltip='Путь к tags.txt: одна строка итоговых тегов на изображение. Пустая строка, если TXT выключен.')])
     @classmethod
-    def execute(cls,report,output_directory,prefix,save_json,save_html,save_txt):
-        from .comfy_reports import export_report
+    def execute(cls,report=None,output_directory=None,prefix='report',save_json=True,save_html=True,save_txt=True,results=None):
+        from .comfy_reports import export_report, make_report
+        if (report is None) == (results is None):
+            raise ValueError('Export Report: подключите ровно один вход — report или results.')
+        if results is not None:
+            if results.kind != 'results':
+                raise ValueError('Export Report: вход results требует итоговые WDV3_RESULTS.')
+            report = make_report(results)
+        if output_directory is None:
+            output_directory = Path(folder_paths.get_output_directory()) / 'wdv3'
         paths=export_report(report,output_directory,prefix,save_json,save_html,save_txt)
         return io.NodeOutput(paths.get('json',''),paths.get('html',''),paths.get('txt',''),ui={'text':list(paths.values())})
 

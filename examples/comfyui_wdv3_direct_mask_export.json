@@ -1,0 +1,750 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        20,
+        20
+      ],
+      "size": [
+        340,
+        340
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "tag_managing1.png",
+        "image"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "WDV3ModelLoader",
+      "pos": [
+        20,
+        420
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "links": [
+            8
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "model_info",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ModelLoader"
+      },
+      "widgets_values": [
+        "vit",
+        "auto",
+        true,
+        "",
+        ""
+      ]
+    },
+    {
+      "id": 3,
+      "type": "WDV3Options",
+      "pos": [
+        410,
+        400
+      ],
+      "size": [
+        340,
+        640
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "links": [
+            9,
+            10
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3Options"
+      },
+      "widgets_values": [
+        0.35,
+        0.75,
+        2,
+        8,
+        true,
+        true,
+        "",
+        "",
+        "",
+        "",
+        ", ",
+        1,
+        "reuse",
+        "",
+        "",
+        true
+      ]
+    },
+    {
+      "id": 6,
+      "type": "WDV3RegionRules",
+      "pos": [
+        20,
+        1000
+      ],
+      "size": [
+        340,
+        1000
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "child_detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "child_sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "child_sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        },
+        {
+          "name": "local_operations",
+          "type": "WDV3_POSTPROCESSING",
+          "link": null
+        },
+        {
+          "name": "aggregate_operations",
+          "type": "WDV3_POSTPROCESSING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "rules",
+          "type": "WDV3_RULES",
+          "links": [
+            6
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3RegionRules"
+      },
+      "widgets_values": [
+        0.35,
+        0.75,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "1boy, 1girl, 1other, 2boys, 2girls, 2others, 3boys, 3girls, 3others, 4boys, 4girls, 4others, 5boys, 5girls, 5others, 6+boys, 6+girls, 6+others, abstract_background, animal_focus, aqua_background, argyle_background, armpit_focus, ass_focus, back_focus, black_background, black_border, blue_background, blue_sky, blurry, blurry_background, blurry_foreground, border, breast_focus, bright_background, brown_background, checkered_background, close-up, colorful_background, cowboy_shot, creature_focus, cross_background, crotch_focus, dark_background, depth_of_field, diagonal-striped_background, dithered_background, dotted_background, drama_layer, ear_focus, eye_focus, feet_out_of_frame, film_grain, flower_focus, food_focus, foot_focus, foot_out_of_frame, footwear_focus, full_body, gradient_background, green_background, grey_background, grid_background, hair_focus, halftone_background, hand_focus, heaven_condition, hip_focus, honeycomb_background, kanji_focus, lace_background, leg_focus, looking_ahead, looking_at_another, looking_at_viewer, looking_away, looking_back, looking_to_the_side, male_focus, marble_background, mecha_focus, meme, monochrome_background, monster_focus, mosaic_background, mouth_focus, multiple_boys, multiple_girls, multiple_others, multiple_views, navel_focus, neck_focus, night, night_sky, object_focus, oekaki, orange_background, other_focus, out_of_frame, parody, patterned_background, pectoral_focus, penis_focus, pink_background, plaid_background, plant_focus, pokemon_focus, polka_dot_background, portrait, pov, pov_hands, purple_background, pussy_focus, rainbow_background, red_background, reflection_focus, simple_background, sky, sky_focus, solo, solo_focus, spiral_background, splatter_background, striped_background, sunburst_background, text_focus, thigh_focus, triangle_background, two-tone_background, upper_body, vehicle_focus, weapon_focus, white_background, white_border",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "separate",
+        true
+      ]
+    },
+    {
+      "id": 7,
+      "type": "WDV3SAMSource",
+      "pos": [
+        820,
+        480
+      ],
+      "size": [
+        340,
+        326
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "rules",
+          "type": "WDV3_RULES",
+          "link": 6
+        },
+        {
+          "name": "previous_sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "links": [
+            12
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3SAMSource"
+      },
+      "widgets_values": [
+        "sam_person",
+        "person",
+        0.5,
+        0.5,
+        32,
+        32,
+        "bbox",
+        0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "WDV3SAMLoader",
+      "pos": [
+        410,
+        20
+      ],
+      "size": [
+        340,
+        198
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "links": [
+            11
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3SAMLoader"
+      },
+      "widgets_values": [
+        "unsloth/sam3.1",
+        "auto",
+        true,
+        ""
+      ]
+    },
+    {
+      "id": 20,
+      "type": "WDV3CollectEvidence",
+      "pos": [
+        1240,
+        20
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 7
+        },
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 8
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": 9
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": 11
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "links": [
+            15
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CollectEvidence"
+      },
+      "widgets_values": [],
+      "title": "Collect SAM masks and WD scores"
+    },
+    {
+      "id": 21,
+      "type": "WDV3ApplyFilters",
+      "pos": [
+        1650,
+        20
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": 15
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": 10
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "links": [
+            16,
+            17
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ApplyFilters"
+      },
+      "widgets_values": [],
+      "title": "Apply filters and keep structured results"
+    },
+    {
+      "id": 22,
+      "type": "WDV3SAMSource",
+      "pos": [
+        820,
+        950
+      ],
+      "size": [
+        340,
+        326
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "rules",
+          "type": "WDV3_RULES",
+          "link": null
+        },
+        {
+          "name": "previous_sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "links": [
+            13
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3SAMSource"
+      },
+      "widgets_values": [
+        "sam_face",
+        "face",
+        0.5,
+        0.5,
+        32,
+        32,
+        "bbox",
+        0
+      ]
+    },
+    {
+      "id": 23,
+      "type": "WDV3CombineSAMSources",
+      "pos": [
+        1240,
+        440
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "sources.source0",
+          "type": "WDV3_SAM_SOURCES",
+          "link": 12
+        },
+        {
+          "name": "sources.source1",
+          "type": "WDV3_SAM_SOURCES",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "links": [
+            14
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CombineSAMSources"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 24,
+      "type": "WDV3ExportReport",
+      "pos": [
+        2080,
+        20
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "report",
+          "type": "WDV3_REPORT",
+          "link": null
+        },
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "json_path",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "html_path",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "txt_path",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ExportReport"
+      },
+      "widgets_values": [
+        "output/wdv3",
+        "sam-masks",
+        true,
+        false,
+        false
+      ],
+      "title": "Full JSON report with masks (no Inspect)"
+    },
+    {
+      "id": 25,
+      "type": "WDV3SaveRegionResults",
+      "pos": [
+        2080,
+        370
+      ],
+      "size": [
+        340,
+        582
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "json_path",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3SaveRegionResults"
+      },
+      "widgets_values": [
+        "output/wdv3",
+        "sam-masks",
+        -1,
+        "error",
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        "all",
+        0,
+        true
+      ],
+      "title": "Compact JSON + full-frame PNG masks"
+    }
+  ],
+  "links": [
+    [
+      6,
+      6,
+      0,
+      7,
+      0,
+      "WDV3_RULES"
+    ],
+    [
+      7,
+      1,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
+      2,
+      0,
+      20,
+      1,
+      "WDV3_MODEL"
+    ],
+    [
+      9,
+      3,
+      0,
+      20,
+      2,
+      "WDV3_OPTIONS"
+    ],
+    [
+      10,
+      3,
+      0,
+      21,
+      1,
+      "WDV3_OPTIONS"
+    ],
+    [
+      11,
+      8,
+      0,
+      20,
+      4,
+      "WDV3_SAM_MODEL"
+    ],
+    [
+      12,
+      7,
+      0,
+      23,
+      0,
+      "WDV3_SAM_SOURCES"
+    ],
+    [
+      13,
+      22,
+      0,
+      23,
+      1,
+      "WDV3_SAM_SOURCES"
+    ],
+    [
+      14,
+      23,
+      0,
+      20,
+      5,
+      "WDV3_SAM_SOURCES"
+    ],
+    [
+      15,
+      20,
+      0,
+      21,
+      0,
+      "WDV3_EVIDENCE"
+    ],
+    [
+      16,
+      21,
+      0,
+      24,
+      1,
+      "WDV3_RESULTS"
+    ],
+    [
+      17,
+      21,
+      0,
+      25,
+      1,
+      "WDV3_RESULTS"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.65,
+      "offset": [
+        40,
+        40
+      ]
+    },
+    "description": "Choose an image and local WD/SAM models, then queue. Apply Filters.results feeds both exports directly. Compact JSON is opt-in for masks and defaults to error on an existing file."
+  },
+  "version": 0.4,
+  "last_node_id": 25,
+  "last_link_id": 17
+}

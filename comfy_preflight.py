@@ -133,6 +133,27 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
             _sam_pair(roots)
         if node_id == 'WDV3Inspect' and len(roots & {'results', 'evidence', 'regions', 'tag_sets'}) != 1:
             raise ValueError('Inspect: подключите ровно один вход — results, evidence, regions или tag_sets.')
+        if node_id == 'WDV3ExportReport' and len(roots & {'report', 'results'}) != 1:
+            raise ValueError('Export Report: подключите ровно один вход — report или results.')
+        if node_id == 'WDV3SaveRegionResults':
+            has_json = 'results_json' in roots or 'results_json' in known
+            if has_json == ('results' in roots):
+                raise ValueError('Save Compact JSON: подключите ровно один вход — results_json или results.')
+            if known.get('include_masks') is True and 'results' not in roots:
+                raise ValueError('Save Compact JSON: include_masks требует вход results.')
+        if node_id == 'WDV3SaveBatchResults':
+            from .comfy_batch_export import compact_fields, export_settings
+            fields = ('layout', 'destination', 'output_directory', 'filename',
+                      'prefix', 'suffix', 'extension', 'write_mode')
+            batch = {name: known[name] for name in fields if name in known}
+            batch.setdefault('destination', 'alongside')
+            batch.setdefault('output_directory', '.' if 'output_directory' in roots else '')
+            if 'content' in known:
+                batch['content'] = known['content']
+                batch['include_masks'] = known.get('include_masks', False)
+            export_settings(**batch)
+            if known.get('content') == 'compact_json' and 'compact_options' in known:
+                compact_fields(known['compact_options'])
         if node_id == 'WDV3SaveResult':
             txt, js = known.get('save_txt'), known.get('save_json')
             if txt is False and js is False:
@@ -150,7 +171,8 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
             if all(name in known for name in formats) and not any(known[name] for name in formats):
                 raise ValueError('Выберите хотя бы один формат сохранения.')
         if 'output_directory' in known:
-            if node_id != 'WDV3TagFolder' or known.get('save_txt', True) or known.get('save_json', True):
+            if (node_id != 'WDV3TagFolder' or known.get('save_txt', True) or known.get('save_json', True)) and (
+                    node_id != 'WDV3SaveBatchResults' or known.get('destination') == 'directory'):
                 directory = known['output_directory']
                 if not directory.strip():
                     raise ValueError('output_directory: укажите каталог сохранения.')

@@ -235,6 +235,69 @@ def build(root, only=None):
     pipeline['last_node_id'] = 25
     pipeline['last_link_id'] = max(row[0] for row in pipeline['links'])
     variants['comfyui_wdv3_evidence.json'] = pipeline
+
+    mask_graph = workflow(sam=True)
+    remove_nodes(mask_graph, {4, 5})
+    mask_nodes = {n['id']: n for n in mask_graph['nodes']}
+    for node_id, pos in {2: [20, 420], 3: [410, 400], 6: [20, 1000],
+                         7: [820, 480], 8: [410, 20]}.items():
+        mask_nodes[node_id]['pos'] = pos
+    collect_masks = node(20, 'WDV3CollectEvidence', [1240, 20])
+    filter_masks = node(21, 'WDV3ApplyFilters', [1650, 20])
+    face_query = node(22, 'WDV3SAMSource', [820, 950],
+                      {'source_name': 'sam_face', 'prompt': 'face'})
+    queries = node(23, 'WDV3CombineSAMSources', [1240, 440], {'_count': 2})
+    report_masks = node(24, 'WDV3ExportReport', [2080, 20],
+                        {'output_directory': 'output/wdv3', 'prefix': 'sam-masks',
+                         'save_html': False, 'save_txt': False})
+    compact_masks = node(25, 'WDV3SaveRegionResults', [2080, 370],
+                         {'output_directory': 'output/wdv3', 'filename': 'sam-masks',
+                          'result_index': -1, 'include_masks': True})
+    collect_masks['title'] = 'Collect SAM masks and WD scores'
+    filter_masks['title'] = 'Apply filters and keep structured results'
+    report_masks['title'] = 'Full JSON report with masks (no Inspect)'
+    compact_masks['title'] = 'Compact JSON + full-frame PNG masks'
+    mask_graph['nodes'].extend([collect_masks, filter_masks, face_query, queries, report_masks, compact_masks])
+    for src, output, dst, target in [
+        (mask_nodes[1], 'IMAGE', collect_masks, 'images'),
+        (mask_nodes[2], 'wd_model', collect_masks, 'wd_model'),
+        (mask_nodes[3], 'options', collect_masks, 'options'),
+        (mask_nodes[3], 'options', filter_masks, 'options'),
+        (mask_nodes[8], 'sam_model', collect_masks, 'sam_model'),
+        (mask_nodes[7], 'sources', queries, 'sources.source0'),
+        (face_query, 'sources', queries, 'sources.source1'),
+        (queries, 'sources', collect_masks, 'sources'),
+        (collect_masks, 'evidence', filter_masks, 'evidence'),
+        (filter_masks, 'results', report_masks, 'results'),
+        (filter_masks, 'results', compact_masks, 'results'),
+    ]:
+        wire(mask_graph, src, output, dst, target)
+    mask_graph['last_node_id'] = 25
+    mask_graph['last_link_id'] = max(row[0] for row in mask_graph['links'])
+    mask_graph['extra']['description'] = (
+        'Choose an image and local WD/SAM models, then queue. Apply Filters.results feeds both '
+        'exports directly. Compact JSON is opt-in for masks and defaults to error on an existing file.')
+    variants['comfyui_wdv3_direct_mask_export.json'] = mask_graph
+
+    batch_export_graph = deepcopy(mask_graph)
+    remove_nodes(batch_export_graph, {24, 25})
+    batch_source = next(n for n in batch_export_graph['nodes'] if n['type'] == 'WDV3ApplyFilters')
+    caption_export = node(24, 'WDV3SaveBatchResults', [2080, 20], {
+        'output_directory': 'output/wdv3', 'suffix': '_review', 'extension': '.caption'})
+    json_export = node(25, 'WDV3SaveBatchResults', [2490, 20], {
+        'content': 'compact_json', 'layout': 'batch', 'output_directory': 'output/wdv3',
+        'filename': 'batch', 'include_masks': True})
+    caption_export['title'] = 'One _review.caption per image'
+    json_export['title'] = 'One batch.regions.json with SAM masks'
+    batch_export_graph['nodes'].extend([caption_export, json_export])
+    for exporter in (caption_export, json_export):
+        wire(batch_export_graph, batch_source, 'results', exporter, 'results')
+    batch_export_graph['last_link_id'] = max(row[0] for row in batch_export_graph['links'])
+    batch_export_graph['extra']['description'] = (
+        'One filtered result feeds both exports. Load Image provides pixels only, so captions '
+        'use image_0001_review.caption unless paths are already in results or supplied as files.')
+    variants['comfyui_wdv3_batch_export.json'] = batch_export_graph
+
     local_graph = deepcopy(pipeline)
     remove_nodes(local_graph, {21})
     local_nodes = {n['id']: n for n in local_graph['nodes']}

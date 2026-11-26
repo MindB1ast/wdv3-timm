@@ -1,6 +1,11 @@
 """Save one selected tagging result without a frontend or model execution."""
+from base64 import b64decode
+from hashlib import sha256
+from io import BytesIO
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def _result_destination(directory, filename):
@@ -74,7 +79,7 @@ def compact_region_result(detail, *, include_full=True, include_scores=False,
                           include_ratings=False, include_caption=False,
                           include_aggregate=False, include_history=False,
                           include_regions=True, include_general=True, include_character=True,
-                          depth_mode="all", depth_level=0):
+                          depth_mode="all", depth_level=0, collect_mask=None):
     if not isinstance(detail, dict) or not isinstance(detail.get('full_image'), dict) or not isinstance(detail.get('detectors'), dict):
         raise ValueError('Connect results_json containing full_image and detectors')
     if depth_mode not in ('all', 'exact', 'up_to'):
@@ -121,6 +126,8 @@ def compact_region_result(detail, *, include_full=True, include_scores=False,
                 for key in ('decisions', 'postprocessing_history', 'route_history'):
                     if key in region:
                         entry[key] = region[key]
+            if collect_mask is not None and region.get('mask_png'):
+                collect_mask(entry, region['mask_png'])
             result['regions'].append(entry)
     if include_history:
         if 'decisions' in detail:
@@ -132,21 +139,131 @@ def compact_region_result(detail, *, include_full=True, include_scores=False,
     return result
 
 
-def save_region_results(results_json, directory, filename, *, result_index=0, write_mode='error', **options):
+def _binary_mask(encoded, image_size):
+    from PIL import Image
+    png = b64decode(encoded, validate=True)
+    with Image.open(BytesIO(png), formats=['PNG']) as mask:
+        if mask.size != tuple(image_size or ()):
+            raise ValueError('SAM mask size must match the original frame')
+        if mask.mode == 'L':
+            colors = mask.getcolors(2)
+            if colors is not None and all(value in (0, 255) for _, value in colors):
+                return png
+        elif mask.mode == '1':
+            with mask.convert('L') as binary, BytesIO() as stream:
+                binary.save(stream, format='PNG')
+                return stream.getvalue()
+        raise ValueError('SAM mask must be a single-channel binary PNG (0/255)')
+
+
+def _publish_mask_assets(root, name, assets):
+    """Publish an immutable directory, so prior JSON references survive overwrite failures."""
+    destination = root / name
+    if not destination.exists() and not destination.is_symlink():
+        with TemporaryDirectory(prefix='.wdv3-mask-stage-', dir=root) as temp:
+            staged = Path(temp) / 'assets'
+            staged.mkdir()
+            for asset, (data, _) in assets.items():
+                (staged / asset).write_bytes(data)
+            try:
+                staged.rename(destination)
+            except OSError:
+                if not destination.is_dir():
+                    raise
+            else:
+                return
+    if destination.is_symlink() or destination.resolve() != destination:
+        raise ValueError('SAM mask asset directory must not redirect outside the export')
+    for asset, (data, _) in assets.items():
+        path = destination / asset
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != data:
+            raise ValueError(f'Conflicting SAM mask asset: {path}')
+
+
+class MaskExportAssets:
+    """Collect masks for one output JSON and publish them before that JSON."""
+    def __init__(self):
+        self._assets = {}
+
+    def add(self, index, frame, source, entry, encoded):
+        png = _binary_mask(encoded, frame.get('image_size'))
+        key = [index, frame.get('image_id'), source, entry.get('region_uid', entry['region_id'])]
+        identity = json.dumps(key, ensure_ascii=False).encode('utf8')
+        asset = sha256(identity + b'\0' + png).hexdigest() + '.png'
+        if asset in self._assets:
+            raise ValueError(f'Duplicate SAM mask asset: {key!r}')
+        self._assets[asset] = (png, entry)
+
+    def _folder(self):
+        digest = sha256(''.join(sorted(self._assets)).encode('ascii')).hexdigest()
+        return f'wdv3-masks-{digest}'
+
+    def link(self):
+        folder = self._folder()
+        for asset, (_, entry) in self._assets.items():
+            entry['mask_asset'] = f'{folder}/{asset}'
+
+    def __bool__(self):
+        return bool(self._assets)
+
+    def publish(self, root):
+        if self:
+            _publish_mask_assets(root, self._folder(), self._assets)
+
+
+def save_region_results(results_json, directory, filename, *, result_index=0, write_mode='error',
+                        results=None, include_masks=False, **options):
     if write_mode not in ('error', 'skip', 'overwrite'):
         raise ValueError('write_mode: choose error, skip or overwrite')
-    if not results_json or not -1 <= result_index < len(results_json):
+    if (results_json is None) == (results is None):
+        raise ValueError('Save Compact JSON: подключите ровно один вход — results_json или results.')
+    if include_masks and results is None:
+        raise ValueError('Save Compact JSON: include_masks требует вход results.')
+    if results is not None:
+        if any(value.kind != 'results' for value in results):
+            raise ValueError('Save Compact JSON: вход results требует итоговые WDV3_RESULTS.')
+        frames = [frame for value in results for frame in value.data()['frames']]
+    else:
+        frames = results_json
+    if not frames or not -1 <= result_index < len(frames):
         raise ValueError(f'result_index {result_index} is outside the available results')
     root, name = _result_destination(directory, filename)
     target = root / f'{name}.regions.json'
-    selected = results_json if result_index == -1 else [results_json[result_index]]
-    images = [compact_region_result(json.loads(encoded), **options) for encoded in selected]
+    if include_masks and write_mode != 'overwrite' and (target.exists() or target.is_symlink()):
+        if write_mode == 'skip' and target.is_file():
+            return str(target), 'skipped'
+        raise FileExistsError(target)
+    selected = range(len(frames)) if result_index == -1 else [result_index]
+    images, assets = [], MaskExportAssets()
+    for index in selected:
+        detail = frames[index] if results is not None else json.loads(frames[index])
+
+        def collect_mask(entry, encoded):
+            assets.add(index, detail, entry['source'], entry, encoded)
+
+        images.append(compact_region_result(detail, collect_mask=collect_mask if include_masks else None, **options))
+    assets.link()
     payload = json.dumps(dict(schema_version=1, images=images), ensure_ascii=False,
-                         indent=2, allow_nan=False)
+                          indent=2, allow_nan=False)
     root.mkdir(parents=True, exist_ok=True)
+    assets.publish(root)
     if write_mode == 'overwrite':
         from .Scripts.io_utils import atomic_write_text
         atomic_write_text(target, payload)
+    elif assets:
+        # Write the entire JSON before making it visible; do not replace a concurrent creator.
+        with TemporaryDirectory(prefix='.wdv3-json-stage-', dir=root) as temp:
+            staged = Path(temp) / 'result.json'
+            staged.write_text(payload, encoding='utf-8')
+            try:
+                if os.name == 'nt':
+                    staged.rename(target)
+                else:
+                    os.link(staged, target)
+            except FileExistsError:
+                if write_mode == 'skip' and target.is_file():
+                    return str(target), 'skipped'
+                raise
     else:
         try:
             with target.open('x', encoding='utf-8') as stream:
