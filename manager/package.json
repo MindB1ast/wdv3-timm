@@ -1,0 +1,18 @@
+{
+  "name": "wdv3-dataset-manager",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "vue": "^3.5.13",
+    "lucide-vue-next": "^0.544.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.2",
+    "vue-tsc": "^3.0.7",
+    "vite": "^7.1.7",
+    "@vitejs/plugin-vue": "^6.0.1"
+  }
+}
