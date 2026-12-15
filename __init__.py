@@ -14,4 +14,14 @@ if find_spec("comfy_api") is not None:
 from .comfy_preflight import register_preflight
 register_preflight(NODE_CLASS_MAPPINGS)
 
+try:
+    from server import PromptServer
+    from .comfy_manager import register
+    register(PromptServer.instance)
+except ImportError:
+    pass
+except Exception as exc:
+    import logging
+    logging.warning("WDV3 Manager unavailable: %s", exc)
+
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

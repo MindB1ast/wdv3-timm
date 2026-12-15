@@ -2,6 +2,21 @@
 
 [Проверка изменений локально и в CI](docs/change-verification.md)
 
+## WDV3 Manager
+
+Для Git for Windows включите длинные пути в новом клоне (нужны для тестовых файлов):
+
+```powershell
+git clone -c core.longpaths=true -b experiment/dataset-manager https://github.com/MindB1ast/wdv3-timm.git
+cd wdv3-timm
+.\start_manager.bat
+```
+
+Windows, Python 3.12: откройте `start_manager.bat` из клона. При первом запуске
+нужна сеть для установки зависимостей в `.venv-manager`. Для предварительной
+установки без открытия сайта используйте `install.bat`. Node.js, ComfyUI и
+веса моделей для отдельного менеджера не нужны. [Подробнее](docs/dataset-manager.md).
+
 ## Overview
 
 This project is an image tagging tool that enhances tag accuracy by using region detection techniques. It's designed to improve tagging for machine learning models, based on Waifu Diffusion (WD) models, by addressing limitations in latent space resolution.

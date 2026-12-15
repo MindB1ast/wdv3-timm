@@ -11,12 +11,14 @@ from .changes import changes
 from .gallery import gallery
 from .history import history
 from .library import library
+from .migrations import preflight
 
 
-def create_app(data: Path, models=None):
+def create_app(data: Path, models=None, instance=None):
+    preflight(Path(data).resolve())
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cat = Catalog(data)
-    library(app,cat,models)
+    library(app, cat, models)
     gallery(app, cat)
     history(app, cat)
     changes(app, cat)
@@ -49,9 +51,10 @@ def create_app(data: Path, models=None):
 
     @app.middleware("http")
     async def local(request: Request, call_next):
-        if request.method not in ("GET", "HEAD") and request.headers.get(
-            "origin"
-        ) != f"http://{request.headers['host']}":
+        if (
+            request.method not in ("GET", "HEAD")
+            and request.headers.get("origin") != f"http://{request.headers['host']}"
+        ):
             return JSONResponse({"detail": "Недопустимый источник"}, 403)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -65,7 +68,7 @@ def create_app(data: Path, models=None):
 
     @app.get("/api/health")
     def health():
-        return {"ok": True}
+        return {"ok": True, **({"instance": instance} if instance else {})}
 
     dist = Path(__file__).with_name("dist")
     if dist.is_dir():

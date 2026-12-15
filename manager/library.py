@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from .danbooru import sync
 from .knowledge import Knowledge, get, save_card
 from .tag_context import Graph, context, preview, reference, revise, save_instruction
+from .vocabularies import load
 
 
 class Card(BaseModel):
@@ -55,7 +56,7 @@ def library(app, cat, models):
         if models is not None
         else Path(__file__).resolve().parents[1] / "models/taggers"
     )
-    app.state.import_errors = kb.import_models(root)
+    app.state.import_errors = load(kb, root)
 
     @app.get("/api/library")
     def search(
@@ -67,7 +68,7 @@ def library(app, cat, models):
 
     @app.post("/api/library/import")
     def refresh():
-        app.state.import_errors = kb.import_models(root)
+        app.state.import_errors = load(kb, root)
         return app.state.import_errors
 
     @app.post("/api/library/cards")

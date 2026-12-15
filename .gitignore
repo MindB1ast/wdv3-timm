@@ -59,6 +59,9 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+!/manager/dist/
+/.venv-manager/
+/.manager-install.lock
 downloads/
 eggs/
 .eggs/

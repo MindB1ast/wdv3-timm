@@ -14,6 +14,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  manager-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm --prefix manager ci
+      - run: npm --prefix manager run build
+      - run: |
+          git diff --exit-code -- manager/dist
+          test -z "$(git ls-files --others --exclude-standard manager/dist)"
+          test -z "$(find manager/dist -name '*.map')"
+
   python-tests:
     name: Change verification (CPU)
     runs-on: ubuntu-latest
