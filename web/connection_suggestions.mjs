@@ -1,6 +1,6 @@
 // Pure node-definition catalog. No canvas, model loading, or backend calls.
 import {portLabel} from './port_labels.mjs';
-const widgetTypes = new Set(["STRING", "INT", "FLOAT", "BOOLEAN", "COMBO"]);
+const widgetTypes = new Set(["STRING", "INT", "FLOAT", "BOOLEAN", "COMBO", "COLOR"]);
 
 export function normalizeNodeDefinition(definition, id = definition.name) {
     const inputs = [];
@@ -60,7 +60,12 @@ export function catalogCoverage(catalog) {
 }
 
 const producerPriority = {
-    WDV3_MODEL: ['WDV3ModelLoader'],
+    WDV3_COORDINATE_PROFILES: ['WDV3CoordinateSettings', 'WDV3LoadConfig'],
+    WDV3_RESULT_SAVE_SETTINGS: ['WDV3ResultSaveSettings', 'WDV3LoadConfig'],
+    WDV3_RESULT_PACKAGE: ['WDV3Tagger', 'WDV3TagFolder'],
+    WDV3_MODEL: ['WDV3ModelLoader','WDV3WDEnsemble','WDV3LoadConfig'],
+    WDV3_WD_MEMBERS: ['WDV3WDMember'],
+    WDV3_MODEL_SCHEDULE: ['WDV3ModelSchedule'],
     WDV3_OPTIONS: ['WDV3Options', 'WDV3LoadConfig'],
     WDV3_RULES: ['WDV3RegionRules'],
     WDV3_DETECTORS: ['WDV3YOLODetector', 'WDV3CombineDetectors', 'WDV3LoadConfig', 'WDV3DetectorLoader'],
@@ -74,6 +79,8 @@ const producerPriority = {
     WDV3_REPORT: ['WDV3Inspect'],
     WDV3_TAG_SETS: ['WDV3FilterTagSets', 'WDV3RemoveRedundantTags', 'WDV3ConditionalTagRules'],
     WDV3_POSTPROCESSING: ['WDV3PostprocessingConfig', 'WDV3LoadConfig'],
+    WDV3_TAG_RULES: ['WDV3CustomTagRule','WDV3CombineTagRules','WDV3CopyBasicRule'],
+    WDV3_TAG_CONDITION: ['WDV3TagRuleCondition'],
     WDV3_CALCULATION_STORE: ['WDV3CalculationStore', 'WDV3LoadConfig'],
     WDV3_INFERENCE: ['WDV3InferenceSettings', 'WDV3LoadConfig'],
     WDV3_CALCULATION_PLAN: ['WDV3PlanCalculations'],

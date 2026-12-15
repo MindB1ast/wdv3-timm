@@ -1,5 +1,7 @@
 # WD Tagger with Region Detection
 
+[Проверка изменений локально и в CI](docs/change-verification.md)
+
 ## Overview
 
 This project is an image tagging tool that enhances tag accuracy by using region detection techniques. It's designed to improve tagging for machine learning models, based on Waifu Diffusion (WD) models, by addressing limitations in latent space resolution.

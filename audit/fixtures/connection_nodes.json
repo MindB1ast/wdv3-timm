@@ -167,12 +167,14 @@
     "output": [
       "STRING",
       "STRING",
-      "WDV3_SAM_REGIONS"
+      "WDV3_SAM_REGIONS",
+      "WDV3_RESULT_PACKAGE"
     ],
     "output_name": [
       "tags",
       "results_json",
-      "sam_regions"
+      "sam_regions",
+      "result_package"
     ]
   },
   "WDV3Options": {
@@ -260,7 +262,8 @@
         "remove_tags_regex": [
           "STRING",
           {
-            "tooltip": "remove_tags: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "remove_tags_regex",
+            "tooltip": "Убрать совпавшие теги из общего caption независимо от того, какой источник их дал. Например, .*black.* убирает из итоговой строки black_hair и black_footwear. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -288,7 +291,7 @@
           "COMBO",
           {
             "display_name": "calculation_mode",
-            "tooltip": "reuse = automatic: reuse saved calculations, compute only missing stages. reuse_only = saved calculations only, never run inference. refresh = recalculate. off = do not use persistent calculations. Saving TXT/JSON is controlled separately in Tag Folder.",
+            "tooltip": "reuse — использовать кэш и досчитать недостающее; reuse_only — только готовые расчёты; refresh — пересчитать; off — не использовать постоянный кэш. Вложенный каскад использует кэш текущего процесса вместо .wdv3. После перезапуска ComfyUI этот кэш пуст. Если расчётов не хватает, в режиме reuse_only каскад выдаёт ошибку без запуска моделей для пересчёта. Сохранение TXT/JSON настраивается отдельно в Tag Folder.",
             "default": "reuse",
             "multiselect": false,
             "options": [
@@ -303,7 +306,7 @@
           "STRING",
           {
             "display_name": "dataset_folder_override",
-            "tooltip": "Tag Folder: leave empty; calculations are stored automatically beside images in Image Folder/.wdv3. Override only to reuse another dataset folder. Accepts the dataset folder or its .wdv3 folder. This is independent of the TXT/JSON output directory. For IMAGE input, choose a dataset folder once.\nПример ввода: C:/dataset",
+            "tooltip": "В Tag Folder оставь поле пустым, чтобы хранить расчёты в .wdv3 внутри папки из Image Folder. Укажи путь, если нужен другой кэш. Для входа IMAGE при включённом постоянном кэше путь обязателен. Можно указать папку датасета (C:/dataset) или её .wdv3 (C:/dataset/.wdv3). Это не папка вывода TXT/JSON.\nПример ввода: C:/dataset",
             "default": "",
             "multiline": false
           }
@@ -320,7 +323,7 @@
         "low_memory_mode": [
           "BOOLEAN",
           {
-            "tooltip": "On: release WD weights from RAM before SAM; reload WD only when inference is needed. Uses less peak RAM but can be slower. Off: keep WD weights resident to avoid reloading; requires enough RAM for WD and SAM together. SAM remains isolated in a worker in both modes. Cached results are unchanged.",
+            "tooltip": "Включено: освобождает веса WD из RAM перед запуском SAM и загружает их снова только при необходимости. Уменьшает пиковый расход памяти, но может замедлить обработку. Выключено: оставляет веса WD в RAM, чтобы не загружать их повторно; памяти должно хватать на WD и SAM одновременно. SAM в обоих режимах работает в отдельном процессе. Результаты в кэше не меняются.",
             "default": true
           }
         ]
@@ -362,7 +365,7 @@
         "remove_from_full": [
           "STRING",
           {
-            "tooltip": "Убрать эти теги из вклада полного изображения, если этот источник нашёл хотя бы один регион. Например, перенести определение 1girl на регионы. Другие источники всё ещё могут добавить эти теги. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: blue_eyes, green_eyes",
+            "tooltip": "Доверить мелкие детали вырезкам, если этот источник нашёл хотя бы один регион. Например, hair_flower останется в тегах полного кадра, но не попадёт в caption с кадра. Регион может добавить тот же тег или предложить более точный. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: blue_eyes, green_eyes",
             "default": "",
             "multiline": true
           }
@@ -370,7 +373,7 @@
         "remove_from_regions": [
           "STRING",
           {
-            "tooltip": "Не принимать эти теги из регионов данного источника. Запятые или переносы строк. Полное изображение и другие источники сохраняют свои теги; удаление побеждает add_to_regions. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: watermark, blurry",
+            "tooltip": "Убрать теги, которым не стоит доверять от этого детектора. Например, portrait удалится из вырезок лица и не попадёт в caption от них. Полный кадр и другие источники всё ещё могут добавить его. Удаление имеет приоритет над add_to_regions. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: watermark, blurry",
             "default": "",
             "multiline": true
           }
@@ -378,7 +381,7 @@
         "add_to_regions": [
           "STRING",
           {
-            "tooltip": "Добавить теги в каждый найденный регион этого источника. Формат: person или person:0.9, через запятую/перенос строки. Без оценки назначается 1.0; это ручная оценка, не уверенность WD. Если регионов нет, ничего не добавится. Ограничения и удаление продолжают действовать. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: person, red_hair:0.9",
+            "tooltip": "Превратить факт обнаружения в тег: например, car добавится в каждую вырезку детектора машин, даже если WD его не предсказал. Формат: car или car:0.9; без оценки назначается ручная оценка 1.0. Тег может попасть в caption, если другие правила его не заблокируют. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: person, red_hair:0.9",
             "default": "",
             "multiline": true
           }
@@ -386,7 +389,7 @@
         "require_full_confirmation": [
           "STRING",
           {
-            "tooltip": "Принимать перечисленные теги из регионов только если они также прошли порог на полном изображении. Например, full_body не попадёт в итог лишь из-за маленького кропа. Запятые или переносы строк. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: full_body, cowboy_shot",
+            "tooltip": "Сохранить правильный тег вырезки, не описывая им автоматически весь кадр. Например, 1girl останется у вырезки с одной девушкой, но этот источник не добавит его в общий caption, если полный кадр не принял именно 1girl. Тег 3girls его не подтверждает. Другие источники без ограничения всё ещё могут добавить 1girl. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: full_body, cowboy_shot",
             "default": "",
             "multiline": true
           }
@@ -394,7 +397,7 @@
         "only_from_source": [
           "STRING",
           {
-            "tooltip": "Закрепить эти теги за данным источником: полное изображение и источники, не объявившие этот тег своим, не смогут добавить его в итог. Если источник не нашёл/не подтвердил тег, запасного варианта с полного изображения нет. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: blue_eyes, smile",
+            "tooltip": "Доверить отдельные теги специализированному источнику. Например, blue_eyes у детектора лица попадёт в caption только от источника, который объявил этот тег своим и принял его. Если ни один не принял, подмены с полного кадра не будет. Локальные теги не меняются. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: blue_eyes, smile",
             "default": "",
             "multiline": true
           }
@@ -402,7 +405,7 @@
         "allowed_tags": [
           "STRING",
           {
-            "tooltip": "Разрешить из этого источника только перечисленные теги, включая ручные добавления. Пусто — без такого ограничения. Например, для лица оставьте blue_eyes, smile. Запятые или переносы строк. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: blue_eyes, green_eyes, smile",
+            "tooltip": "Белый список для самих вырезок: например, blue_eyes, smile оставит в регионах лица только эти теги, если они уже приняты. Остальные не попадут в caption от этого источника. Учитывается также allowed_tags_regex; если оба поля пусты, белый список не применяется. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: blue_eyes, green_eyes, smile",
             "default": "",
             "multiline": true
           }
@@ -410,7 +413,7 @@
         "full_image_only_tags": [
           "STRING",
           {
-            "tooltip": "Эти теги нельзя добавлять из регионов данного источника: они описывают фон и композицию всей картинки. Они могут прийти с полного изображения. Очистите поле, чтобы разрешить их из этого источника. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: solo, scenery",
+            "tooltip": "Закрепить за полным кадром теги, которым нужен контекст сцены. Например, 1girl исчезнет из всех регионов и их агрегатов, даже если правило задано у одного источника. В caption 1girl может попасть только с полного кадра, если там прошёл порог. Буквальные имена: blue eyes = blue_eyes. Список через запятые или переводы строк; пробел внутри имени не разделяет теги. Regex-метасимволы здесь буквальные.\nПример ввода: solo, scenery",
             "default": "1boy, 1girl, 1other, 2boys, 2girls, 2others, 3boys, 3girls, 3others, 4boys, 4girls, 4others, 5boys, 5girls, 5others, 6+boys, 6+girls, 6+others, abstract_background, animal_focus, aqua_background, argyle_background, armpit_focus, ass_focus, back_focus, black_background, black_border, blue_background, blue_sky, blurry, blurry_background, blurry_foreground, border, breast_focus, bright_background, brown_background, checkered_background, close-up, colorful_background, cowboy_shot, creature_focus, cross_background, crotch_focus, dark_background, depth_of_field, diagonal-striped_background, dithered_background, dotted_background, drama_layer, ear_focus, eye_focus, feet_out_of_frame, film_grain, flower_focus, food_focus, foot_focus, foot_out_of_frame, footwear_focus, full_body, gradient_background, green_background, grey_background, grid_background, hair_focus, halftone_background, hand_focus, heaven_condition, hip_focus, honeycomb_background, kanji_focus, lace_background, leg_focus, looking_ahead, looking_at_another, looking_at_viewer, looking_away, looking_back, looking_to_the_side, male_focus, marble_background, mecha_focus, meme, monochrome_background, monster_focus, mosaic_background, mouth_focus, multiple_boys, multiple_girls, multiple_others, multiple_views, navel_focus, neck_focus, night, night_sky, object_focus, oekaki, orange_background, other_focus, out_of_frame, parody, patterned_background, pectoral_focus, penis_focus, pink_background, plaid_background, plant_focus, pokemon_focus, polka_dot_background, portrait, pov, pov_hands, purple_background, pussy_focus, rainbow_background, red_background, reflection_focus, simple_background, sky, sky_focus, solo, solo_focus, spiral_background, splatter_background, striped_background, sunburst_background, text_focus, thigh_focus, triangle_background, two-tone_background, upper_body, vehicle_focus, weapon_focus, white_background, white_border",
             "multiline": true
           }
@@ -418,7 +421,8 @@
         "remove_tags_from_full_regex": [
           "STRING",
           {
-            "tooltip": "remove_tags_from_full: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "remove_tags_from_full_regex",
+            "tooltip": "Доверить мелкие детали вырезкам, если этот источник нашёл хотя бы один регион. Например, у детектора головы шаблон hair_flower|.*hairpin не даст полному кадру добавить hair_flower в caption. В тегах кадра hair_flower останется; регион по своим правилам может добавить flower_hairpin. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -426,7 +430,8 @@
         "remove_tags_from_region_regex": [
           "STRING",
           {
-            "tooltip": "remove_tags_from_region: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "remove_tags_from_region_regex",
+            "tooltip": "Убрать из вырезок этого источника семейство тегов, которым от него не стоит доверять. Например, [0-9]+\\+?(girls?|boys?) удалит 1girl и 6+girls из регионов лица, но оставит smile. Полный кадр и другие источники всё ещё могут дать теги количества в caption. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -434,7 +439,8 @@
         "exclude_from_region_regex": [
           "STRING",
           {
-            "tooltip": "exclude_from_region: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "require_full_confirmation_regex",
+            "tooltip": "Сохранить правильное описание вырезки, не перенося его автоматически в общий caption. Например, 1(girl|boy) оставит 1girl в вырезке, но этот источник не добавит его в caption, если полный кадр не принял именно 1girl. Тег 3girls его не подтверждает. Другой источник без ограничения всё ещё может добавить 1girl. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -442,7 +448,8 @@
         "only_from_source_regex": [
           "STRING",
           {
-            "tooltip": "only_from_source: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "only_from_source_regex",
+            "tooltip": "Поручить семейство тегов специализированному источнику. Например, .*_eyes у детектора лица разрешит добавлять blue_eyes в caption только источникам, которые объявили этот тег своим. Если ни один из них не принял тег, подмены с полного кадра не будет. Локальные теги кадра и регионов не меняются. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -450,7 +457,8 @@
         "allowed_tags_regex": [
           "STRING",
           {
-            "tooltip": "allowed_tags: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "allowed_tags_regex",
+            "tooltip": "Оставить в вырезках только теги, ради которых запускался детектор. Например, .*_eyes оставит blue_eyes, но исключит smile из его регионов, если smile не разрешён в allowed_tags. Новые теги не добавляются; отклонённые теги могут попасть в caption от других источников. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -458,7 +466,8 @@
         "full_image_only_tags_regex": [
           "STRING",
           {
-            "tooltip": "full_image_only_tags: Regex: один Python-шаблон на строку, полное совпадение с именем с _, с учётом регистра. Например .*_eyes. Пробелы и запятые сохраняются. Обычные теги вводите в отдельное буквальное поле.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "display_name": "full_image_only_tags_regex",
+            "tooltip": "Закрепить за полным кадром теги, которым нужен контекст всей сцены. Например, [0-9]+\\+?(girls?|boys?) уберёт 1girl и 6+girls из всех регионов и агрегатов, даже если задан у одного источника. В caption такой тег может попасть только с полного кадра, если прошёл его порог. Каждый шаблон пишите с новой строки. Достаточно совпадения с любым шаблоном или тегом из соответствующего буквального списка. Проверяется полное имя тега с подчёркиваниями и с учётом регистра. .* означает любые символы: .*girl.* находит 1girl и 6+girls, .*_eyes находит blue_eyes. Пробелы и запятые являются частью шаблона. Пустое поле не добавляет regex-ограничений.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
             "default": "",
             "multiline": true
           }
@@ -487,12 +496,13 @@
         "child_tag_route": [
           "COMBO",
           {
-            "tooltip": "Оставить дочерние области отдельными либо добавить их теги непосредственному родителю.",
+            "tooltip": "separate — оставить регионы отдельно. merge_to_parent на родителе добавляет ему теги подключённых детей. subtract_from_parent на ребёнке (например, лице) убирает его принятые теги из итогового набора своего родителя (человека). У ребёнка теги остаются и могут попасть в общий caption.",
             "default": "separate",
             "multiselect": false,
             "options": [
               "separate",
-              "merge_to_parent"
+              "merge_to_parent",
+              "subtract_from_parent"
             ]
           }
         ],
@@ -503,6 +513,43 @@
             "default": true
           }
         ],
+        "wd_view_enabled": [
+          "BOOLEAN",
+          {
+            "tooltip": "Включить отступы для входа WD этого источника вместо padding_px SAM. У края окно сдвигается внутрь кадра. Область поиска дочерних детекторов не меняется.",
+            "default": false
+          }
+        ],
+        "padding_unit": [
+          "COMBO",
+          {
+            "tooltip": "px — пиксели. percent — процент ширины слева и справа, высоты сверху и снизу. Например, 200×100 при 10% даёт 240×120.",
+            "default": "px",
+            "multiselect": false,
+            "options": [
+              "px",
+              "percent"
+            ]
+          }
+        ],
+        "padding_value": [
+          "FLOAT",
+          {
+            "tooltip": "Отступ с каждой стороны с округлением вверх. В режиме SAM mask также открывает контекст вокруг маски.",
+            "default": 0.0,
+            "min": 0.0,
+            "max": 16384.0,
+            "step": 0.1
+          }
+        ],
+        "background_color": [
+          "COLOR",
+          {
+            "tooltip": "Нажмите на цвет для выбора фона. При wd_view_enabled WD видит его вне видимой маски SAM и на искусственных полях. Прозрачность игнорируется. Лишние теги исключайте в remove_from_regions.",
+            "default": "#FFFFFF",
+            "socketless": true
+          }
+        ],
         "local_operations": [
           "WDV3_POSTPROCESSING",
           {}
@@ -510,6 +557,12 @@
         "aggregate_operations": [
           "WDV3_POSTPROCESSING",
           {}
+        ],
+        "custom_rules": [
+          "WDV3_TAG_RULES",
+          {
+            "tooltip": "Цепочка Custom Tag Rule. Точкой отсчёта станет каждый регион этого источника."
+          }
         ]
       }
     },
@@ -536,7 +589,8 @@
               "face_yolov9c.pt",
               "hand_yolov9c.pt",
               "yolov8n.pt",
-              "person_yolov8s-seg.pt"
+              "person_yolov8s-seg.pt",
+              "yolov8x6_animeface.pt"
             ]
           }
         ],
@@ -745,7 +799,7 @@
         "padding_px": [
           "INT",
           {
-            "tooltip": "Отступ в пикселях исходного изображения вокруг bbox маски, с обрезкой по краям картинки. 0 — плотная вырезка. В bbox добавляет исходный фон; в mask также расширяет видимую маску на этот отступ, сохраняя немного окружения объекта. Остальное в mask заливается белым.",
+            "tooltip": "Отступ в пикселях исходного изображения вокруг bbox маски, с обрезкой по краям картинки. 0 — плотная вырезка. В bbox добавляет исходный фон; в mask также расширяет видимую маску на этот отступ, сохраняя немного окружения объекта. Остальное в mask заливается белым. При wd_view_enabled в Region Tag Rules вместо padding_px используются отступ и цвет из правил.",
             "default": 0,
             "min": 0,
             "max": 4096
@@ -934,6 +988,12 @@
         ]
       },
       "optional": {
+        "postprocessing": [
+          "WDV3_POSTPROCESSING",
+          {
+            "tooltip": "Упорядоченная цепочка из Postprocessing Config / Load Pipeline Config. После фильтров, до merge и сохранения TXT/JSON."
+          }
+        ],
         "detectors": [
           "WDV3_DETECTORS",
           {
@@ -952,6 +1012,19 @@
             "display_name": "sam_queries",
             "tooltip": "Текстовые запросы SAM и настройки регионов из SAM Text / Region Settings, Combine SAM Queries или Load Pipeline Config. Подключайте вместе с sam_model. Каждый источник сохраняет собственные пороги, режим вырезки и правила."
           }
+        ],
+        "save_settings": [
+          "WDV3_RESULT_SAVE_SETTINGS",
+          {
+            "tooltip": "Режимы файлов и пакет с масками из Result Save Settings."
+          }
+        ],
+        "save_workflow": [
+          "BOOLEAN",
+          {
+            "tooltip": "При записи TXT/JSON сохранить один workflow.json рядом с результатами; для API без графа — pipeline-config.json. Граф может содержать локальные пути и приватные значения виджетов.",
+            "default": false
+          }
         ]
       },
       "hidden": {
@@ -965,11 +1038,13 @@
     },
     "output": [
       "STRING",
-      "STRING"
+      "STRING",
+      "WDV3_RESULT_PACKAGE"
     ],
     "output_name": [
       "tags",
-      "results_json"
+      "results_json",
+      "result_package"
     ]
   },
   "WDV3Preview": {
@@ -1166,6 +1241,18 @@
         "caption_export": [
           "WDV3_CAPTION_EXPORT",
           {}
+        ],
+        "save_settings": [
+          "WDV3_RESULT_SAVE_SETTINGS",
+          {
+            "tooltip": "Сохранить настройки записи файлов."
+          }
+        ],
+        "wd_model": [
+          "WDV3_MODEL",
+          {
+            "tooltip": "Ансамбль WD Tagger Ensemble, включая участников и расписание."
+          }
         ]
       },
       "hidden": {
@@ -1187,7 +1274,7 @@
   "WDV3LoadConfig": {
     "name": "WDV3LoadConfig",
     "display_name": "WDV3 Load Pipeline Config",
-    "description": "Открывает JSON-пресет и выдаёт options, detectors, запросы SAM, sam_model и postprocessing. Подключите нужные выходы к соответствующим этапам обработки. Пресет содержит настройки, а WD-модель выбирается отдельно в Load Tagger Model.",
+    "description": "Открывает JSON-пресет и выдаёт настройки, источники и postprocessing. Если сохранён ансамбль, подключите wd_model. Для старых пресетов используйте Load Tagger Model.",
     "input": {
       "required": {
         "preset": [
@@ -1197,9 +1284,11 @@
             "multiselect": false,
             "options": [
               "Example: benchmark_cached_copy1",
+              "Example: custom_rule_demo",
               "Example: multi_all",
               "Example: multi_sam",
-              "Example: multi_yolo"
+              "Example: multi_yolo",
+              "Saved: verified_multi_sam"
             ]
           }
         ]
@@ -1215,7 +1304,10 @@
       "WDV3_INFERENCE",
       "WDV3_CAPTION_READ",
       "WDV3_CAPTION_EDIT",
-      "WDV3_CAPTION_EXPORT"
+      "WDV3_CAPTION_EXPORT",
+      "WDV3_RESULT_SAVE_SETTINGS",
+      "WDV3_MODEL",
+      "WDV3_COORDINATE_PROFILES"
     ],
     "output_name": [
       "options",
@@ -1227,23 +1319,18 @@
       "inference",
       "caption_read",
       "caption_edit",
-      "caption_export"
+      "caption_export",
+      "save_settings",
+      "wd_model",
+      "coordinate_profiles"
     ]
   },
   "WDV3SaveResult": {
     "name": "WDV3SaveResult",
     "display_name": "WDV3 Save Result",
-    "description": "Сохраняет один выбранный результат из results_json в TXT и/или JSON. result_index выбирает изображение в батче. Необязательный вход tags позволяет записать точный текст того же результата с его форматированием.",
+    "description": "Сохраняет один выбранный результат в TXT и/или JSON. Для TXT достаточно tags при выключенном save_json. Для JSON или получения текста без tags подключите results_json. result_index выбирает результат в батче.",
     "input": {
       "required": {
-        "results_json": [
-          "STRING",
-          {
-            "tooltip": "Подробные результаты из выхода results_json ноды тегирования, Apply Filters или Merge Results: один JSON на изображение. Подключайте напрямую; это не путь к файлу и не простой список тегов.\nПример ввода: {\"image_path\": \"C:/dataset/image_001.png\", \"detectors\": {}, \"full_image\": {\"general\": {\"1girl\": 0.95}, \"character\": {}, \"ratings\": {\"general\": 0.9}}, \"merged_tags\": {\"general\": {\"1girl\": 0.95}, \"character\": {}, \"ratings\": {\"general\": 0.9}, \"caption\": \"1girl\", \"taglist\": \"1girl\"}}",
-            "forceInput": true,
-            "multiline": false
-          }
-        ],
         "output_directory": [
           "STRING",
           {
@@ -1292,12 +1379,32 @@
         ]
       },
       "optional": {
+        "results_json": [
+          "STRING",
+          {
+            "tooltip": "Подробные результаты из выхода results_json ноды тегирования, Apply Filters или Merge Results: один JSON на изображение. Требуется для JSON или TXT без tags. Для TXT из tags можно не подключать.\nПример ввода: {\"image_path\": \"C:/dataset/image_001.png\", \"detectors\": {}, \"full_image\": {\"general\": {\"1girl\": 0.95}, \"character\": {}, \"ratings\": {\"general\": 0.9}}, \"merged_tags\": {\"general\": {\"1girl\": 0.95}, \"character\": {}, \"ratings\": {\"general\": 0.9}, \"caption\": \"1girl\", \"taglist\": \"1girl\"}}",
+            "forceInput": true,
+            "multiline": false
+          }
+        ],
         "tags": [
           "STRING",
           {
-            "tooltip": "Необязательно: tags из той же ноды и ветки, что и results_json. Сохраняет точное форматирование текста, включая пробелы и экранирование скобок. Без подключения текст берётся из JSON.\nПример ввода: 1girl, blue_eyes, long_hair",
+            "tooltip": "Для сохранения только TXT достаточно этого входа; results_json не нужен. Если подключены оба, берите их из одной ветки. Сохраняет точное форматирование текста, включая пробелы и экранирование скобок. Без подключения текст берётся из JSON.\nПример ввода: 1girl, blue_eyes, long_hair",
             "forceInput": true,
             "multiline": false
+          }
+        ],
+        "save_settings": [
+          "WDV3_RESULT_SAVE_SETTINGS",
+          {
+            "tooltip": "Настройки файлов из Result Save Settings."
+          }
+        ],
+        "result_package": [
+          "WDV3_RESULT_PACKAGE",
+          {
+            "tooltip": "Для save_package подключите пакет из той же ветки, что tags или results_json."
           }
         ]
       },
@@ -1317,6 +1424,431 @@
     "output_name": [
       "txt_path",
       "json_path"
+    ]
+  },
+  "WDV3SaveRegionResults": {
+    "name": "WDV3SaveRegionResults",
+    "display_name": "WDV3 Save Compact JSON",
+    "description": "Сохраняет компактный JSON с тегами полного кадра, отдельных регионов или обоих. Общую строку тегов, оценки и историю можно добавить отдельно.",
+    "input": {
+      "required": {
+        "output_directory": [
+          "STRING",
+          {
+            "tooltip": "Папка, в которой появится файл .regions.json.\nПример ввода: C:/dataset/tagging_output",
+            "default": "C:\\Users\\annak\\AppData\\Local\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI (1)\\ComfyUI\\output\\wdv3",
+            "multiline": false
+          }
+        ],
+        "filename": [
+          "STRING",
+          {
+            "tooltip": "Имя файла без пути и расширения. Например, person создаст person.regions.json.\nПример ввода: image_001",
+            "default": "result",
+            "multiline": false
+          }
+        ],
+        "result_index": [
+          "INT",
+          {
+            "tooltip": "Выберите изображение по позиции во входном списке. 0 сохраняет первое, 1 — второе, -1 — все в одном файле.",
+            "default": 0,
+            "min": -1,
+            "max": 10000000
+          }
+        ],
+        "write_mode": [
+          "COMBO",
+          {
+            "tooltip": "Если файл уже есть, error выдаёт ошибку, skip оставляет файл на месте, overwrite заменяет его.",
+            "default": "error",
+            "multiselect": false,
+            "options": [
+              "error",
+              "skip",
+              "overwrite"
+            ]
+          }
+        ],
+        "include_full": [
+          "BOOLEAN",
+          {
+            "tooltip": "Добавить раздел full с тегами, принятыми на самом полном кадре.",
+            "default": true
+          }
+        ],
+        "include_scores": [
+          "BOOLEAN",
+          {
+            "tooltip": "Записать оценку рядом с каждым принятым тегом. При выключенной опции сохраняется список имён тегов.",
+            "default": false
+          }
+        ],
+        "include_ratings": [
+          "BOOLEAN",
+          {
+            "tooltip": "Записать оценки всех категорий рейтинга WD, например general: 0.94 и sensitive: 0.05.",
+            "default": false
+          }
+        ],
+        "include_caption": [
+          "BOOLEAN",
+          {
+            "tooltip": "Добавить поле caption с одной итоговой строкой тегов на изображение. Строка уже включает вклад кадра и регионов по правилам объединения. include_full и include_regions управляют отдельными записями в JSON.",
+            "default": false
+          }
+        ],
+        "include_aggregate": [
+          "BOOLEAN",
+          {
+            "tooltip": "Для каскада добавить внутри региона поле aggregate с его тегами после передачи от детей. Например, свои теги тела плюс теги лица, переданные телу. Требуется include_regions.",
+            "default": false
+          }
+        ],
+        "include_history": [
+          "BOOLEAN",
+          {
+            "tooltip": "Добавить причины принятия и отклонения тегов и доступную историю операций. Эта опция может заметно увеличить файл.",
+            "default": false
+          }
+        ]
+      },
+      "optional": {
+        "results_json": [
+          "STRING",
+          {
+            "tooltip": "Подключите results_json либо results. Строковый вход подходит для тегов, но не содержит пикселей масок.\nПример ввода: {\"image_path\": \"C:/dataset/image_001.png\", \"detectors\": {}, \"full_image\": {\"general\": {\"1girl\": 0.95}, \"character\": {}, \"ratings\": {\"general\": 0.9}}, \"merged_tags\": {\"general\": {\"1girl\": 0.95}, \"character\": {}, \"ratings\": {\"general\": 0.9}, \"caption\": \"1girl\", \"taglist\": \"1girl\"}}",
+            "forceInput": true,
+            "multiline": false
+          }
+        ],
+        "include_regions": [
+          "BOOLEAN",
+          {
+            "tooltip": "Добавить список regions. У каждого региона отдельная запись с тегами, координатами рамки и именем источника.",
+            "default": true
+          }
+        ],
+        "include_general": [
+          "BOOLEAN",
+          {
+            "tooltip": "Сохранить принятые общие теги, например shirt и blue_eyes, у выбранных областей. Они также попадут в общий текст, если включён include_caption.",
+            "default": true
+          }
+        ],
+        "include_character": [
+          "BOOLEAN",
+          {
+            "tooltip": "Сохранить принятые имена персонажей у выбранных областей. Они также попадут в общий текст, если включён include_caption.",
+            "default": true
+          }
+        ],
+        "depth_mode": [
+          "COMBO",
+          {
+            "tooltip": "all — все уровни. exact — только depth_level. up_to — уровни от 0 до depth_level включительно. Применяется вместе с include_full и include_regions.",
+            "default": "all",
+            "multiselect": false,
+            "options": [
+              "all",
+              "exact",
+              "up_to"
+            ]
+          }
+        ],
+        "depth_level": [
+          "INT",
+          {
+            "tooltip": "0 — полный кадр, 1 — регионы детекторов на полном кадре, 2 — их дети и так далее. Используется в режимах exact и up_to.",
+            "default": 0,
+            "min": 0,
+            "max": 1000000
+          }
+        ],
+        "results": [
+          "WDV3_RESULTS",
+          {
+            "tooltip": "Подключите структурированный results вместо results_json. Этот вход необходим для PNG-масок."
+          }
+        ],
+        "include_masks": [
+          "BOOLEAN",
+          {
+            "tooltip": "Сохранить выбранные SAM-маски отдельными PNG исходного размера. Требуется вход results.",
+            "default": false
+          }
+        ],
+        "coordinate_profiles": [
+          "WDV3_COORDINATE_PROFILES",
+          {
+            "tooltip": "Добавить в .regions.json форматы из Coordinate Settings или Load Pipeline Config."
+          }
+        ]
+      },
+      "hidden": {
+        "prompt": [
+          "PROMPT"
+        ],
+        "extra_pnginfo": [
+          "EXTRA_PNGINFO"
+        ]
+      }
+    },
+    "output": [
+      "STRING",
+      "STRING"
+    ],
+    "output_name": [
+      "json_path",
+      "status"
+    ]
+  },
+  "WDV3SaveBatchResults": {
+    "name": "WDV3SaveBatchResults",
+    "display_name": "WDV3 Save Batch Results",
+    "description": "Сохраняет готовые результаты всего батча без повторного тегирования: только caption, компактный или полный JSON.",
+    "input": {
+      "required": {
+        "results": [
+          "WDV3_RESULTS",
+          {
+            "tooltip": "Готовый results из Apply Filters или Merge Tag Sets."
+          }
+        ],
+        "content": [
+          "COMBO",
+          {
+            "default": "caption",
+            "multiselect": false,
+            "options": [
+              "caption",
+              "compact_json",
+              "full_json"
+            ]
+          }
+        ],
+        "layout": [
+          "COMBO",
+          {
+            "default": "per_image",
+            "multiselect": false,
+            "options": [
+              "per_image",
+              "batch"
+            ]
+          }
+        ],
+        "destination": [
+          "COMBO",
+          {
+            "default": "directory",
+            "multiselect": false,
+            "options": [
+              "directory",
+              "alongside"
+            ]
+          }
+        ],
+        "output_directory": [
+          "STRING",
+          {
+            "tooltip": "Каталог для directory, например output/wdv3.\nПример ввода: C:/dataset/tagging_output",
+            "default": "C:\\Users\\annak\\Downloads\\full_tagger_project\\wdv3-timm\\temp\\connection-comfy\\output\\wdv3",
+            "multiline": false
+          }
+        ],
+        "filename": [
+          "STRING",
+          {
+            "tooltip": "Основа имени, например review. Пусто: имя исходника, image_0001 без пути или batch для одного файла. Заданная основа нумеруется, если файлов несколько.\nПример ввода: image_001",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "prefix": [
+          "STRING",
+          {
+            "tooltip": "Префикс без пути, например wd_.\nПример ввода: dataset_check",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "suffix": [
+          "STRING",
+          {
+            "tooltip": "Суффикс перед расширением, например _review.\nПример ввода: _review",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "extension": [
+          "STRING",
+          {
+            "tooltip": "Например .caption; не меняет содержимое. Пусто: .txt, .regions.json или .json по профилю.\nПример ввода: .caption",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "write_mode": [
+          "COMBO",
+          {
+            "default": "error",
+            "multiselect": false,
+            "options": [
+              "error",
+              "skip",
+              "overwrite"
+            ]
+          }
+        ]
+      },
+      "optional": {
+        "files": [
+          "WDV3_FILES",
+          {
+            "tooltip": "Те же файлы из Image Folder в порядке results. Нужны для имён/подпапок, если results не содержит путей."
+          }
+        ],
+        "source_root": [
+          "STRING",
+          {
+            "tooltip": "Необязательный корень исходников, например C:/dataset. Для files автоматически берётся его корень.\nПример ввода: C:/dataset",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "compact_options": [
+          "STRING",
+          {
+            "tooltip": "Параметры compact_json, например {\"include_scores\": true, \"depth_mode\": \"exact\", \"depth_level\": 2}.\nПример ввода: {\"include_scores\": true}",
+            "default": "{}",
+            "multiline": true
+          }
+        ],
+        "include_masks": [
+          "BOOLEAN",
+          {
+            "tooltip": "Для JSON: отдельные полноразмерные SAM-маски PNG и относительные ссылки mask_asset.",
+            "default": false
+          }
+        ]
+      },
+      "hidden": {
+        "prompt": [
+          "PROMPT"
+        ],
+        "extra_pnginfo": [
+          "EXTRA_PNGINFO"
+        ]
+      }
+    },
+    "output": [
+      "STRING",
+      "STRING"
+    ],
+    "output_name": [
+      "paths",
+      "statuses"
+    ]
+  },
+  "WDV3ResultSaveSettings": {
+    "name": "WDV3ResultSaveSettings",
+    "display_name": "WDV3 Result Save Settings",
+    "description": "Настройки файлов для Tag Folder и Save Result. При подключении оставьте overwrite выключенным.",
+    "input": {
+      "required": {
+        "txt_mode": [
+          "COMBO",
+          {
+            "tooltip": "error — остановиться, skip — оставить файл, append — дополнить без повторов, overwrite — заменить.",
+            "default": "error",
+            "multiselect": false,
+            "options": [
+              "error",
+              "skip",
+              "append",
+              "overwrite"
+            ]
+          }
+        ],
+        "json_mode": [
+          "COMBO",
+          {
+            "tooltip": "Действие для существующего JSON. Геометрия разных запусков не объединяется.",
+            "default": "error",
+            "multiselect": false,
+            "options": [
+              "error",
+              "skip",
+              "overwrite"
+            ]
+          }
+        ],
+        "save_package": [
+          "BOOLEAN",
+          {
+            "tooltip": "Записать папку .package с изображением, масками и manifest.json. В Save Result подключите result_package.",
+            "default": false
+          }
+        ],
+        "package_mode": [
+          "COMBO",
+          {
+            "tooltip": "Действие при наличии manifest.json.",
+            "default": "error",
+            "multiselect": false,
+            "options": [
+              "error",
+              "skip",
+              "overwrite"
+            ]
+          }
+        ],
+        "include_crops": [
+          "BOOLEAN",
+          {
+            "tooltip": "Добавить PNG-вырезки по рамкам регионов.",
+            "default": false
+          }
+        ],
+        "include_preview": [
+          "BOOLEAN",
+          {
+            "tooltip": "Добавить обзор с номерами регионов из manifest.json.",
+            "default": false
+          }
+        ],
+        "directory_override": [
+          "STRING",
+          {
+            "tooltip": "Пусто — использовать output_directory ноды сохранения.\nПример ввода: C:/dataset/results",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "tag_separator": [
+          "STRING",
+          {
+            "tooltip": "Для append укажите разделитель как в Tagging Settings. Пробел без запятой неоднозначен.\nПримеры ввода без кавычек: \", \" — запятая и пробел; \" | \" — символ | с пробелами. Для вывода можно указать \" \" — один пробел или пустую строку.",
+            "default": ", ",
+            "multiline": false
+          }
+        ]
+      },
+      "optional": {
+        "coordinate_profiles": [
+          "WDV3_COORDINATE_PROFILES",
+          {
+            "tooltip": "Форматы координат для manifest.json при save_package. Сохраняются в пресете настроек."
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_RESULT_SAVE_SETTINGS"
+    ],
+    "output_name": [
+      "save_settings"
     ]
   },
   "WDV3CollectEvidence": {
@@ -1507,15 +2039,9 @@
   "WDV3ExportReport": {
     "name": "WDV3ExportReport",
     "display_name": "WDV3 Export Report",
-    "description": "Сохраняет report из Inspect как автономный HTML с изображениями, подробный JSON и/или TXT. TXT общего caption доступен для итоговой стадии results; для локальных tag_sets, evidence и regions выбирайте HTML/JSON. Каждый экспорт получает отдельную папку.",
+    "description": "Сохраняет report из Inspect или results напрямую без предпросмотра. Доступны HTML, подробный JSON и TXT итогового caption. Каждый экспорт получает отдельную папку.",
     "input": {
       "required": {
-        "report": [
-          "WDV3_REPORT",
-          {
-            "tooltip": "Отчёт из Inspect с изображениями и данными выбранной стадии. Для сохранения итогового TXT создавайте его из results; evidence подходит для анализа исходных оценок."
-          }
-        ],
         "output_directory": [
           "STRING",
           {
@@ -1549,8 +2075,22 @@
         "save_txt": [
           "BOOLEAN",
           {
-            "tooltip": "Сохранить итоговые теги в текстовый файл TXT. Для Export Report нужен отчёт по results из Apply Filters или Merge Results; сырые evidence и геометрия regions не содержат итоговых тегов.",
+            "tooltip": "Сохранить итоговые теги в текстовый файл TXT. Нужны results или отчёт по results; сырые evidence и геометрия regions не содержат итоговых тегов.",
             "default": true
+          }
+        ]
+      },
+      "optional": {
+        "report": [
+          "WDV3_REPORT",
+          {
+            "tooltip": "Отчёт из Inspect с изображениями и данными выбранной стадии. Для сохранения итогового TXT создавайте его из results; evidence подходит для анализа исходных оценок."
+          }
+        ],
+        "results": [
+          "WDV3_RESULTS",
+          {
+            "tooltip": "Подключите results из Apply Filters, Merge Tag Sets или Merge Results вместо report. Inspect и его предпросмотр не нужны."
           }
         ]
       },
@@ -1746,7 +2286,7 @@
         "postprocessing_json": [
           "STRING",
           {
-            "tooltip": "JSON-массив операций schema_version=1, operation=remove_redundant. Сохраните через Save Pipeline Config или примените через Filter Tag Sets. Без пикселей/оценок.\nПример ввода: [{\"schema_version\": 1, \"operation\": \"remove_redundant\", \"textual_enabled\": true, \"scope\": \"all\"}]",
+            "tooltip": "JSON-массив операций schema_version=1, operation=remove_redundant или conditional_remove. Сохраните через Save Pipeline Config или примените через Filter Tag Sets. Без пикселей/оценок.\nПример ввода: [{\"schema_version\": 1, \"operation\": \"remove_redundant\", \"textual_enabled\": true, \"scope\": \"all\"}]",
             "default": "[]",
             "multiline": true
           }
@@ -1758,6 +2298,172 @@
     ],
     "output_name": [
       "postprocessing"
+    ]
+  },
+  "WDV3RedundancySettings": {
+    "name": "WDV3RedundancySettings",
+    "display_name": "WDV3 Redundancy Settings",
+    "description": "Настраивает текстовое удаление избыточности для Tag Folder или Filter Tag Sets без JSON.",
+    "input": {
+      "required": {
+        "textual_enabled": [
+          "BOOLEAN",
+          {
+            "tooltip": "Сравнивать целые компоненты: purple_jacket вытесняет jacket.",
+            "default": false
+          }
+        ],
+        "scope": [
+          "COMBO",
+          {
+            "default": "all",
+            "multiselect": false,
+            "options": [
+              "all",
+              "full",
+              "regions"
+            ]
+          }
+        ],
+        "sources": [
+          "STRING",
+          {
+            "tooltip": "Региональные источники через запятую; пусто — все.\nПример ввода: person_detector, face_detector",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "protected_tags": [
+          "STRING",
+          {
+            "tooltip": "Теги, которые нельзя удалять, через запятую.\nПример ввода: skirt, dress",
+            "default": "",
+            "multiline": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_POSTPROCESSING"
+    ],
+    "output_name": [
+      "postprocessing"
+    ]
+  },
+  "WDV3ConditionalTagRules": {
+    "name": "WDV3ConditionalTagRules",
+    "display_name": "WDV3 Conditional Tag Rules",
+    "description": "Local literal conditions on one accepted snapshot. Separate nodes execute sequentially.",
+    "input": {
+      "required": {
+        "tag_sets": [
+          "WDV3_TAG_SETS",
+          {}
+        ],
+        "rules_json": [
+          "STRING",
+          {
+            "tooltip": "JSON rules: id, all_of/any_of/none_of, remove. Example: [{\"id\":\"apron\",\"all_of\":[\"apron\"],\"remove\":[\"dress\"]}]\nПример ввода: [{\"id\":\"apron\",\"all_of\":[\"apron\"],\"remove\":[\"dress\"]}]",
+            "default": "[]",
+            "multiline": true
+          }
+        ],
+        "scope": [
+          "COMBO",
+          {
+            "default": "regions",
+            "multiselect": false,
+            "options": [
+              "regions",
+              "full",
+              "all"
+            ]
+          }
+        ],
+        "sources": [
+          "STRING",
+          {
+            "tooltip": "Comma-separated regional source names; empty means all.\nПример ввода: person_detector, face_detector",
+            "default": "",
+            "multiline": false
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_TAG_SETS"
+    ],
+    "output_name": [
+      "tag_sets"
+    ]
+  },
+  "WDV3TagSetsFromText": {
+    "name": "WDV3TagSetsFromText",
+    "display_name": "WDV3 Tag Sets from Text",
+    "description": "Ввод принятых тегов для проверки постобработки без моделей и изображения.",
+    "input": {
+      "required": {
+        "tags": [
+          "STRING",
+          {
+            "tooltip": "Теги через запятую.\nПример ввода: 1girl, blue_eyes, long_hair",
+            "default": "",
+            "multiline": true
+          }
+        ],
+        "target": [
+          "COMBO",
+          {
+            "default": "full",
+            "multiselect": false,
+            "options": [
+              "full",
+              "region"
+            ]
+          }
+        ],
+        "source_name": [
+          "STRING",
+          {
+            "tooltip": "Имя источника для режима region.\nПример ввода: person_detector",
+            "default": "",
+            "multiline": false
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_TAG_SETS"
+    ],
+    "output_name": [
+      "tag_sets"
+    ]
+  },
+  "WDV3TagSetsToText": {
+    "name": "WDV3TagSetsToText",
+    "display_name": "WDV3 Tag Sets to Text",
+    "description": "Показывает принятые теги выбранного набора из Tag Sets from Text, без merge.",
+    "input": {
+      "required": {
+        "tag_sets": [
+          "WDV3_TAG_SETS",
+          {}
+        ]
+      },
+      "hidden": {
+        "prompt": [
+          "PROMPT"
+        ],
+        "extra_pnginfo": [
+          "EXTRA_PNGINFO"
+        ]
+      }
+    },
+    "output": [
+      "STRING"
+    ],
+    "output_name": [
+      "text"
     ]
   },
   "WDV3CalculationStore": {
@@ -2429,5 +3135,989 @@
     "output_name": [
       "caption_edit"
     ]
+  },
+  "WDV3CustomTagRule": {
+    "name": "WDV3CustomTagRule",
+    "display_name": "WDV3 Custom Tag Rule",
+    "description": "Добавляет одно правило в конец цепочки. В Region Tag Rules привязка автоматическая. Для отдельной цепочки задайте anchor_sources.",
+    "input": {
+      "required": {
+        "rule_id": [
+          "STRING",
+          {
+            "tooltip": "Уникальное имя шага в истории.\nПример ввода: face_eyes",
+            "default": "rule_1",
+            "multiline": false
+          }
+        ],
+        "enabled": [
+          "BOOLEAN",
+          {
+            "tooltip": "Выключенный шаг хранится, но пропускается.",
+            "default": true
+          }
+        ],
+        "phase": [
+          "COMBO",
+          {
+            "tooltip": "Свои теги → агрегаты снизу вверх → вклады и итог.",
+            "default": "local",
+            "multiselect": false,
+            "options": [
+              "local",
+              "aggregate",
+              "caption"
+            ]
+          }
+        ],
+        "anchors": [
+          "COMBO",
+          {
+            "tooltip": "Относительно каких областей разрешать связи.",
+            "default": "regions",
+            "multiselect": false,
+            "options": [
+              "regions",
+              "full"
+            ]
+          }
+        ],
+        "anchor_sources": [
+          "STRING",
+          {
+            "tooltip": "Имена областей через запятую. Пусто — все.\nПример ввода: person/face",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "depth": [
+          "INT",
+          {
+            "tooltip": "−1 — любой уровень, 1 — корневой регион.",
+            "default": -1,
+            "min": -1,
+            "max": 64
+          }
+        ],
+        "source": [
+          "COMBO",
+          {
+            "tooltip": "Откуда брать теги. literal задаёт явный набор.",
+            "default": "self",
+            "multiselect": false,
+            "options": [
+              "self",
+              "parent",
+              "children",
+              "descendants",
+              "full",
+              "literal"
+            ]
+          }
+        ],
+        "source_names": [
+          "STRING",
+          {
+            "tooltip": "Ограничение источников по точным именам.\nПример ввода: person/face",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "reading_set": [
+          "COMBO",
+          {
+            "tooltip": "own — до передачи, aggregate — на начало шага; local читает own.",
+            "default": "own",
+            "multiselect": false,
+            "options": [
+              "own",
+              "aggregate"
+            ]
+          }
+        ],
+        "target": [
+          "COMBO",
+          {
+            "tooltip": "Для caption выберите вклад области или общий итог.",
+            "default": "self",
+            "multiselect": false,
+            "options": [
+              "self",
+              "parent",
+              "children",
+              "descendants",
+              "full",
+              "contribution",
+              "caption"
+            ]
+          }
+        ],
+        "target_names": [
+          "STRING",
+          {
+            "tooltip": "Фильтр имён получателей.\nПример ввода: person",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "category": [
+          "COMBO",
+          {
+            "tooltip": "Категории независимы.",
+            "default": "general",
+            "multiselect": false,
+            "options": [
+              "general",
+              "character",
+              "both"
+            ]
+          }
+        ],
+        "mode": [
+          "COMBO",
+          {
+            "tooltip": "Пустой selected ничего не выбирает. all — вся категория.",
+            "default": "selected",
+            "multiselect": false,
+            "options": [
+              "selected",
+              "all"
+            ]
+          }
+        ],
+        "literal": [
+          "STRING",
+          {
+            "tooltip": "Имена через запятую; для add_literal выберите источник literal.\nПример ввода: blue_eyes, smile",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "tag_regex": [
+          "STRING",
+          {
+            "tooltip": "Полное совпадение канонического имени.\nПример ввода (два отдельных шаблона, по одному на строку):\n(?:blue|green)_eyes\n.*_skirt",
+            "default": "",
+            "multiline": true
+          }
+        ],
+        "action": [
+          "COMBO",
+          {
+            "tooltip": "move удаляет у источника только принятые теги.",
+            "default": "subtract",
+            "multiselect": false,
+            "options": [
+              "subtract",
+              "union",
+              "copy",
+              "intersect",
+              "replace_selected",
+              "move",
+              "add_literal",
+              "threshold"
+            ]
+          }
+        ],
+        "score": [
+          "FLOAT",
+          {
+            "tooltip": "Порог > или ручная оценка для add_literal.",
+            "default": 0.5,
+            "min": 0,
+            "max": 1,
+            "step": 0.01
+          }
+        ],
+        "score_policy": [
+          "COMBO",
+          {
+            "tooltip": "Максимум, сохранить цель или взять оценку источника.",
+            "default": "max",
+            "multiselect": false,
+            "options": [
+              "max",
+              "keep_target",
+              "take_source"
+            ]
+          }
+        ]
+      },
+      "optional": {
+        "previous_rules": [
+          "WDV3_TAG_RULES",
+          {
+            "tooltip": "Предыдущие шаги в порядке подключения."
+          }
+        ],
+        "condition": [
+          "WDV3_TAG_CONDITION",
+          {
+            "tooltip": "Проверять перед действием для каждого тега."
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_TAG_RULES",
+      "WDV3_POSTPROCESSING"
+    ],
+    "output_name": [
+      "custom_rules",
+      "postprocessing"
+    ]
+  },
+  "WDV3TagRuleCondition": {
+    "name": "WDV3TagRuleCondition",
+    "display_name": "WDV3 Tag Rule Condition",
+    "description": "Проверяет тег или наличие области. Подключите два условия для all/any или одно для not.",
+    "input": {
+      "required": {
+        "test": [
+          "COMBO",
+          {
+            "tooltip": "Проверка или логическая операция.",
+            "default": "tag_present",
+            "multiselect": false,
+            "options": [
+              "tag_present",
+              "tag_absent",
+              "score_above",
+              "regions_exist",
+              "all",
+              "any",
+              "not"
+            ]
+          }
+        ],
+        "relation": [
+          "COMBO",
+          {
+            "tooltip": "Области относительно anchor.",
+            "default": "self",
+            "multiselect": false,
+            "options": [
+              "self",
+              "parent",
+              "children",
+              "descendants",
+              "full"
+            ]
+          }
+        ],
+        "source_names": [
+          "STRING",
+          {
+            "tooltip": "Имена через запятую.\nПример ввода: person/face",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "reading_set": [
+          "COMBO",
+          {
+            "tooltip": "Снимок собственных тегов или агрегат перед шагом.",
+            "default": "own",
+            "multiselect": false,
+            "options": [
+              "own",
+              "aggregate"
+            ]
+          }
+        ],
+        "quantifier": [
+          "COMBO",
+          {
+            "tooltip": "Хотя бы одна или все из непустого набора.",
+            "default": "any",
+            "multiselect": false,
+            "options": [
+              "any",
+              "all"
+            ]
+          }
+        ],
+        "condition_tag": [
+          "STRING",
+          {
+            "tooltip": "Пусто — проверять текущий тег.\nПример ввода: smile",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "score": [
+          "FLOAT",
+          {
+            "tooltip": "Строго больше для score_above.",
+            "default": 0.5,
+            "min": 0,
+            "max": 1,
+            "step": 0.01
+          }
+        ]
+      },
+      "optional": {
+        "left": [
+          "WDV3_TAG_CONDITION",
+          {}
+        ],
+        "right": [
+          "WDV3_TAG_CONDITION",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "WDV3_TAG_CONDITION"
+    ],
+    "output_name": [
+      "condition"
+    ]
+  },
+  "WDV3CombineTagRules": {
+    "name": "WDV3CombineTagRules",
+    "display_name": "WDV3 Combine Tag Rules",
+    "description": "Сначала первая цепочка, затем вторая. Имена шагов должны различаться.",
+    "input": {
+      "required": {
+        "first": [
+          "WDV3_TAG_RULES",
+          {}
+        ],
+        "second": [
+          "WDV3_TAG_RULES",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "WDV3_TAG_RULES",
+      "WDV3_POSTPROCESSING"
+    ],
+    "output_name": [
+      "custom_rules",
+      "postprocessing"
+    ]
+  },
+  "WDV3ApplyTagRules": {
+    "name": "WDV3ApplyTagRules",
+    "display_name": "WDV3 Apply Tag Rules",
+    "description": "Применяет local без моделей. Merge Tag Sets выполнит aggregate и caption. Для нескольких правил соедините их до Apply.",
+    "input": {
+      "required": {
+        "tag_sets": [
+          "WDV3_TAG_SETS",
+          {}
+        ],
+        "custom_rules": [
+          "WDV3_TAG_RULES",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "WDV3_TAG_SETS"
+    ],
+    "output_name": [
+      "tag_sets"
+    ]
+  },
+  "WDV3CopyBasicRule": {
+    "name": "WDV3CopyBasicRule",
+    "display_name": "WDV3 Copy Basic Rule",
+    "description": "Копирует одно поле из Region Tag Rules. Выход rules отключает исходное поле, копия выключена до enabled. Источник — self или full для remove_from_full.",
+    "input": {
+      "required": {
+        "rules": [
+          "WDV3_RULES",
+          {}
+        ],
+        "field": [
+          "COMBO",
+          {
+            "tooltip": "general_threshold: local · self · score > general_threshold · threshold\ncharacter_threshold: local · self · score > character_threshold · threshold\nremove_from_regions: local · self · совпадение имени · subtract\nremove_from_full: caption · contribution · есть детекции → запрет вклада full · subtract\nadd_to_regions: local · self · регион найден · add_literal\nrequire_full_confirmation: caption · contribution · тег отсутствует в full.own; регион сохраняется · subtract\nallowed_tags: local · self · непустой список или regex · intersect\nonly_from_source: caption · contribution · origin не среди владельцев · subtract\nfull_image_only_tags: local · self · все регионы, вклад только full · subtract\nremove_tags_from_full_regex: caption · contribution · есть детекции → запрет вклада full · subtract\nremove_tags_from_region_regex: local · self · совпадение имени · subtract\nexclude_from_region_regex: caption · contribution · тег отсутствует в full.own; регион сохраняется · subtract\nonly_from_source_regex: caption · contribution · origin не среди владельцев · subtract\nallowed_tags_regex: local · self · непустой список или regex · intersect\nfull_image_only_tags_regex: local · self · все регионы, вклад только full · subtract",
+            "default": "general_threshold",
+            "multiselect": false,
+            "options": [
+              "general_threshold",
+              "character_threshold",
+              "remove_from_regions",
+              "remove_from_full",
+              "add_to_regions",
+              "require_full_confirmation",
+              "allowed_tags",
+              "only_from_source",
+              "full_image_only_tags",
+              "remove_tags_from_full_regex",
+              "remove_tags_from_region_regex",
+              "exclude_from_region_regex",
+              "only_from_source_regex",
+              "allowed_tags_regex",
+              "full_image_only_tags_regex"
+            ]
+          }
+        ],
+        "rule_id": [
+          "STRING",
+          {
+            "tooltip": "Имя копии.\nПример ввода: face_eyes",
+            "default": "basic_copy",
+            "multiline": false
+          }
+        ],
+        "enabled": [
+          "BOOLEAN",
+          {
+            "tooltip": "Включить копию вместо исходного поля.",
+            "default": false
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_RULES",
+      "WDV3_TAG_RULES"
+    ],
+    "output_name": [
+      "rules",
+      "custom_rules"
+    ]
+  },
+  "WDV3TagRuleExample": {
+    "name": "WDV3TagRuleExample",
+    "display_name": "WDV3 Tag Rule Example",
+    "description": "Фиксированные оценки двух людей, лиц и глаз. Не загружает модели. rules применяется к лицам.",
+    "input": {
+      "required": {},
+      "optional": {
+        "rules": [
+          "WDV3_RULES",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "WDV3_EVIDENCE"
+    ],
+    "output_name": [
+      "evidence"
+    ]
+  },
+  "WDV3WDMember": {
+    "name": "WDV3WDMember",
+    "display_name": "WDV3 WD Ensemble Member",
+    "description": "Добавляет одну WD-модель в цепочку участников. Задайте уникальное имя и область применения.",
+    "input": {
+      "required": {
+        "wd_model": [
+          "WDV3_MODEL",
+          {
+            "tooltip": "Одна модель из Load Tagger Model."
+          }
+        ],
+        "member_id": [
+          "STRING",
+          {
+            "tooltip": "Уникальный ID для selected и отчёта.",
+            "default": "A",
+            "multiline": false
+          }
+        ],
+        "scope": [
+          "COMBO",
+          {
+            "tooltip": "all — кадр и регионы, full — только кадр, regions — только регионы.",
+            "multiselect": false,
+            "options": [
+              "all",
+              "full",
+              "regions"
+            ]
+          }
+        ],
+        "sources": [
+          "STRING",
+          {
+            "tooltip": "Имена регионов через запятую, например body/face. Пусто — все.",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "weight": [
+          "FLOAT",
+          {
+            "tooltip": "Вес в weighted_mean. Ноль исключает оценку из среднего.",
+            "default": 1.0,
+            "min": 0.0,
+            "max": 100000.0,
+            "step": 0.1
+          }
+        ],
+        "memory_mb": [
+          "INT",
+          {
+            "tooltip": "Оценка пика памяти в МиБ с учётом батча. 0 — запуск отдельно.",
+            "default": 0,
+            "min": 0
+          }
+        ]
+      },
+      "optional": {
+        "previous_members": [
+          "WDV3_WD_MEMBERS",
+          {
+            "tooltip": "Участники предыдущей ноды WD Ensemble Member."
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_WD_MEMBERS"
+    ],
+    "output_name": [
+      "members"
+    ]
+  },
+  "WDV3ModelSchedule": {
+    "name": "WDV3ModelSchedule",
+    "display_name": "WDV3 Model Schedule",
+    "description": "Управляет детекцией и WD в пределах одного пакета. Явное расписание заменяет low_memory_mode.",
+    "input": {
+      "required": {
+        "mode": [
+          "COMBO",
+          {
+            "tooltip": "По очереди либо совместно при достаточной памяти.",
+            "multiselect": false,
+            "options": [
+              "sequential",
+              "parallel",
+              "auto"
+            ]
+          }
+        ],
+        "work_batch": [
+          "INT",
+          {
+            "tooltip": "Изображений в рабочем пакете",
+            "default": 2,
+            "min": 1
+          }
+        ],
+        "yolo_batch": [
+          "INT",
+          {
+            "tooltip": "Входов YOLO",
+            "default": 1,
+            "min": 1
+          }
+        ],
+        "sam_batch": [
+          "INT",
+          {
+            "tooltip": "Входов SAM",
+            "default": 1,
+            "min": 1
+          }
+        ],
+        "full_batch": [
+          "INT",
+          {
+            "tooltip": "Полных кадров WD",
+            "default": 1,
+            "min": 1
+          }
+        ],
+        "region_batch": [
+          "INT",
+          {
+            "tooltip": "Регионов WD",
+            "default": 4,
+            "min": 1
+          }
+        ],
+        "max_concurrent": [
+          "INT",
+          {
+            "tooltip": "Одновременно работающих моделей",
+            "default": 2,
+            "min": 1
+          }
+        ],
+        "ram_mb": [
+          "INT",
+          {
+            "tooltip": "Лимит RAM, МиБ (0 — доступная)",
+            "default": 0,
+            "min": 0
+          }
+        ],
+        "vram_mb": [
+          "INT",
+          {
+            "tooltip": "Лимит VRAM, МиБ (0 — доступная)",
+            "default": 0,
+            "min": 0
+          }
+        ],
+        "reserve_mb": [
+          "INT",
+          {
+            "tooltip": "Резерв каждого пула, МиБ",
+            "default": 512,
+            "min": 0
+          }
+        ],
+        "detector_mb": [
+          "INT",
+          {
+            "tooltip": "Пик на детектор, МиБ (0 — запуск отдельно)",
+            "default": 0,
+            "min": 0
+          }
+        ],
+        "fallback": [
+          "BOOLEAN",
+          {
+            "tooltip": "При нехватке памяти повторить один раз отдельно с половинным батчем.",
+            "default": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_MODEL_SCHEDULE"
+    ],
+    "output_name": [
+      "schedule"
+    ]
+  },
+  "WDV3WDEnsemble": {
+    "name": "WDV3WDEnsemble",
+    "display_name": "WDV3 WD Tagger Ensemble",
+    "description": "Объединяет оценки по категории и имени тега. Подключите вместо одиночной модели.",
+    "input": {
+      "required": {
+        "members": [
+          "WDV3_WD_MEMBERS",
+          {
+            "tooltip": "Последний WD Ensemble Member в цепочке."
+          }
+        ],
+        "general": [
+          "COMBO",
+          {
+            "tooltip": "Максимум, взвешенное среднее или один участник до порогов.",
+            "multiselect": false,
+            "options": [
+              "max",
+              "weighted_mean",
+              "selected"
+            ]
+          }
+        ],
+        "general_member": [
+          "STRING",
+          {
+            "tooltip": "ID участника для selected. В остальных режимах не используется.",
+            "default": "A",
+            "multiline": false
+          }
+        ],
+        "character": [
+          "COMBO",
+          {
+            "tooltip": "Максимум, взвешенное среднее или один участник до порогов.",
+            "multiselect": false,
+            "options": [
+              "max",
+              "weighted_mean",
+              "selected"
+            ]
+          }
+        ],
+        "character_member": [
+          "STRING",
+          {
+            "tooltip": "ID участника для selected. В остальных режимах не используется.",
+            "default": "A",
+            "multiline": false
+          }
+        ],
+        "ratings": [
+          "COMBO",
+          {
+            "tooltip": "Максимум, взвешенное среднее или один участник до порогов.",
+            "multiselect": false,
+            "options": [
+              "max",
+              "weighted_mean",
+              "selected"
+            ]
+          }
+        ],
+        "ratings_member": [
+          "STRING",
+          {
+            "tooltip": "ID участника для selected. В остальных режимах не используется.",
+            "default": "A",
+            "multiline": false
+          }
+        ]
+      },
+      "optional": {
+        "schedule": [
+          "WDV3_MODEL_SCHEDULE",
+          {
+            "tooltip": "Model Schedule. По умолчанию модели запускаются по очереди."
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_MODEL"
+    ],
+    "output_name": [
+      "wd_model"
+    ]
+  },
+  "WDV3EnsembleExample": {
+    "name": "WDV3EnsembleExample",
+    "display_name": "WDV3 Ensemble Example",
+    "description": "Тестовые оценки на CPU без скачивания весов. Для своих изображений замените оба выхода моделей и IMAGE.",
+    "input": {
+      "required": {}
+    },
+    "output": [
+      "IMAGE",
+      "WDV3_MODEL",
+      "WDV3_MODEL"
+    ],
+    "output_name": [
+      "images",
+      "model_a",
+      "model_b"
+    ]
+  },
+  "WDV3CoordinateSettings": {
+    "name": "WDV3CoordinateSettings",
+    "display_name": "WDV3 Coordinate Settings",
+    "description": "Преобразует пиксельные рамки только при сохранении. Для нескольких форматов соедините ноды в цепочку. Явные поля заменяют настройки пресета.",
+    "input": {
+      "required": {
+        "profile_name": [
+          "STRING",
+          {
+            "tooltip": "Уникальное имя формата в coordinates.\nПример ввода: moss",
+            "default": "box",
+            "multiline": false
+          }
+        ],
+        "preset": [
+          "COMBO",
+          {
+            "tooltip": "MOSS Layout — пиксельные углы yxyx от центра холста. YOLO — относительные центр и размеры.",
+            "default": "pixels",
+            "multiselect": false,
+            "options": [
+              "pixels",
+              "normalized",
+              "xywh",
+              "center_xywh",
+              "YOLO",
+              "MOSS Draft",
+              "MOSS Layout"
+            ]
+          }
+        ],
+        "coordinate_order": [
+          "STRING",
+          {
+            "tooltip": "Пусто — порядок пресета. Любая перестановка x1,y1,x2,y2 или x,y,w,h или cx,cy,w,h.\nПример ввода: x1,x2,y1,y2",
+            "default": "",
+            "multiline": false
+          }
+        ],
+        "box": [
+          "COMBO",
+          {
+            "tooltip": "Рамка детекции либо фактическая вырезка WD без внешней заливки.",
+            "default": "bbox",
+            "multiselect": false,
+            "options": [
+              "bbox",
+              "crop_bbox"
+            ]
+          }
+        ],
+        "reference": [
+          "COMBO",
+          {
+            "tooltip": "Относительно кадра или рамки родителя. У корневых областей опора — кадр.",
+            "default": "image",
+            "multiselect": false,
+            "options": [
+              "image",
+              "parent"
+            ]
+          }
+        ],
+        "units": [
+          "COMBO",
+          {
+            "tooltip": "normalized: 0…1, percent: 0…100, signed: −1…1, custom: minimum…maximum.",
+            "default": "preset",
+            "multiselect": false,
+            "options": [
+              "preset",
+              "pixels",
+              "normalized",
+              "percent",
+              "signed",
+              "custom"
+            ]
+          }
+        ],
+        "minimum": [
+          "FLOAT",
+          {
+            "tooltip": "Нижняя граница custom.",
+            "default": 0.0,
+            "min": -1000000000.0,
+            "max": 1000000000.0
+          }
+        ],
+        "maximum": [
+          "FLOAT",
+          {
+            "tooltip": "Верхняя граница custom.",
+            "default": 1000.0,
+            "min": -1000000000.0,
+            "max": 1000000000.0
+          }
+        ],
+        "origin": [
+          "COMBO",
+          {
+            "tooltip": "Начало осей. standard сохраняет границы диапазона. Явный ноль сдвигает диапазон.",
+            "default": "preset",
+            "multiselect": false,
+            "options": [
+              "preset",
+              "standard",
+              "top_left",
+              "center",
+              "top_right",
+              "bottom_left",
+              "bottom_right"
+            ]
+          }
+        ],
+        "anchor": [
+          "COMBO",
+          {
+            "tooltip": "Точка рамки для x,y,w,h. Поля cx,cy всегда означают центр самой рамки.",
+            "default": "top_left",
+            "multiselect": false,
+            "options": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "center",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          }
+        ],
+        "invert_x": [
+          "BOOLEAN",
+          {
+            "tooltip": "Изменить направление X. Ширина остаётся положительной.",
+            "default": false
+          }
+        ],
+        "invert_y": [
+          "BOOLEAN",
+          {
+            "tooltip": "Изменить направление Y. Высота остаётся положительной.",
+            "default": false
+          }
+        ],
+        "enclosure": [
+          "COMBO",
+          {
+            "tooltip": "outward — охватить дробные границы целыми пикселями до преобразования, как MOSS Layout.",
+            "default": "preset",
+            "multiselect": false,
+            "options": [
+              "preset",
+              "none",
+              "outward"
+            ]
+          }
+        ],
+        "precision": [
+          "INT",
+          {
+            "tooltip": "Знаков после запятой; −1 — без округления вывода.",
+            "default": -1,
+            "min": -1,
+            "max": 15
+          }
+        ],
+        "rounding": [
+          "COMBO",
+          {
+            "tooltip": "Округлять к ближайшему, вниз или вверх при precision ≥ 0.",
+            "default": "nearest",
+            "multiselect": false,
+            "options": [
+              "nearest",
+              "floor",
+              "ceil"
+            ]
+          }
+        ],
+        "template": [
+          "STRING",
+          {
+            "tooltip": "Строка для каждой рамки, например <bbox>{y1},{x1},{y2},{x2}</bbox>. Имена из coordinate_order.\nПример ввода: <bbox>{y1},{x1},{y2},{x2}</bbox>",
+            "default": "",
+            "multiline": true
+          }
+        ]
+      },
+      "optional": {
+        "previous_profiles": [
+          "WDV3_COORDINATE_PROFILES",
+          {
+            "tooltip": "Добавить этот профиль после предыдущих."
+          }
+        ]
+      }
+    },
+    "output": [
+      "WDV3_COORDINATE_PROFILES"
+    ],
+    "output_name": [
+      "coordinate_profiles"
+    ]
+  },
+  "WDV3CompareTags": {
+    "name": "WDV3CompareTags",
+    "display_name": "WDV3 Compare Tags",
+    "input": {"required":{"mode":["COMBO"],"dataset_folder":["STRING"],"current_packages":["STRING"],"previous_packages":["STRING"],"verified_txt":["BOOLEAN"],"reference_version":["STRING"]}},
+    "output": ["STRING","STRING"],
+    "output_name": ["report_html","comparison_json"]
+  },
+  "WDV3ReleaseReference": {
+    "name": "WDV3ReleaseReference",
+    "display_name": "WDV3 Release Tag Reference",
+    "input": {"required":{"comparison_file":["STRING"],"feedback_file":["STRING"]}},
+    "output": ["STRING"],
+    "output_name": ["reference_version"]
   }
 }

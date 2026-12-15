@@ -81,6 +81,8 @@ def main():
             link('images', 'IMAGE')
         if node_id == 'WDV3LoadFolder':
             inputs['directory'] = str(work)
+        if node_id == 'WDV3ReleaseReference':
+            inputs.update(comparison_file=str(work/'comparison.json'),feedback_file=str(work/'feedback.json'))
         if 'dataset_root' in inputs:
             inputs['dataset_root'] = str(work)
         inputs.update(overrides or {})
@@ -96,10 +98,28 @@ def main():
         return prompt
 
     async def tests():
+        for filename in ('comparison.json','feedback.json'):
+            (work / filename).touch()
         for node_id, cls in package.NODE_CLASS_MAPPINGS.items():
             assert cls.__dict__.get('_wdv3_preflight') == node_id
             await check(node_id)
         cases = [
+            ('WDV3CompareTags',{'mode':'packages'}),
+            ('WDV3ReleaseReference',{'feedback_file':''}),
+            ('WDV3CoordinateSettings',{'coordinate_order':'x1,x1,y1,y2'}),
+            ('WDV3CoordinateSettings',{'template':'{x1.real}'}),
+            ('WDV3CoordinateSettings',{'units':'custom','minimum':10,'maximum':0}),
+            ('WDV3WDMember',{'member_id':' '}),
+            ('WDV3WDMember',{'scope':'full','sources':'face'}),
+            ('WDV3WDEnsemble',{'general':'selected','general_member':''}),
+            ('WDV3ModelSchedule',{'max_concurrent':0}),
+            ('WDV3CustomTagRule', {'rule_id':'invalid','tag_regex':'['}),
+            ('WDV3CustomTagRule', {'phase':'caption','action':'move','target':'caption'}),
+            ('WDV3TagRuleCondition', {'test':'all'}),
+            ('WDV3PostprocessingConfig', {'postprocessing_json':'[{"operation":"custom_rule","id":"v","schema_version":2}]'}),
+            ('WDV3RegionRules', {'padding_unit':'fraction'}),
+            ('WDV3RegionRules', {'padding_value':-1}),
+            ('WDV3RegionRules', {'background_color':'#bad'}),
             ('WDV3RemoveRedundantTags', {'regex_relations_json': '[{"id":"broken","specific":"(","general":"skirt"}]'}),
             ('WDV3RemoveRedundantTags', {'regex_relations_json': json.dumps([{'id': 'broken', 'specific': '.*', 'general': r'\g<missing>'}])}),
             ('WDV3RemoveRedundantTags', {'relations_json': '['}),
@@ -134,6 +154,12 @@ def main():
         for restored in ('', '  ', None):
             await check('WDV3RegionRules', {'child_tag_route': restored, 'tag_enabled': restored})
         await check('WDV3RegionRules', {'child_tag_route': 'merge_to_parent', 'tag_enabled': False})
+        await check('WDV3RegionRules', {'child_tag_route': 'subtract_from_parent'})
+        await check('WDV3RegionRules', {'wd_view_enabled':True, 'background_color':'#808080ff'})
+        linked_color = graph('WDV3RegionRules')
+        linked_color['hex'] = {'class_type':'Test_STRING', 'inputs':{}}
+        linked_color['target']['inputs']['background_color'] = ['hex',0]
+        assert (await execution.validate_inputs('legacy-hex', linked_color, 'target', {}))[0]
         await check('WDV3RegionRules', {'child_tag_route': 'invalid'}, False)
         # ComfyUI coerces BOOLEAN before calling custom validators. Exercise
         # rejection of a raw malformed boolean at our own validation boundary.

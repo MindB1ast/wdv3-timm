@@ -39,7 +39,7 @@ def build(root, only=None):
                     continue
                 combo = isinstance(kind_or_choices, list) or kind_or_choices == "COMBO"
                 choices = kind_or_choices if isinstance(kind_or_choices, list) else options.get("options", [])
-                widget = combo or kind_or_choices in ("STRING", "INT", "FLOAT", "BOOLEAN")
+                widget = combo or kind_or_choices in ("STRING", "INT", "FLOAT", "BOOLEAN", "COLOR")
                 if widget and not options.get("forceInput"):
                     default = options.get("default")
                     if default is None:
@@ -468,6 +468,258 @@ def build(root, only=None):
             wire(graph, src, out, dst, inp)
         graph.update(last_node_id=10, last_link_id=len(graph['links']))
         variants['comfyui_wdv3_cascade_'+suffix+'.json'] = graph
+    comparison = dict(nodes=[], links=[], groups=[], config={}, version=.4,
+                      extra={'ds': {'scale': .4, 'offset': [40, 40]},
+                             'description': 'Выберите изображение с людьми. Сравните person → aggregate в трёх Viewer. '
+                             'Пример: человек shirt, blue_eyes, open_mouth; лицо blue_eyes, open_mouth, smile. '
+                             'Реальные теги зависят от изображения и моделей.'})
+    def add_comparison(kind, x, y, title, **values):
+        item = node(len(comparison['nodes']) + 1, kind, [x, y], values)
+        item['title'] = title
+        comparison['nodes'].append(item)
+        return item
+    image = add_comparison('LoadImage', 20, 20, 'Изображение с людьми')
+    wd = add_comparison('WDV3ModelLoader', 20, 420, 'Общий WD для трёх вариантов')
+    for i, (route, expected) in enumerate([
+            ('separate', 'Свои теги человека без изменений'),
+            ('merge_to_parent', 'У человека добавится smile'),
+            ('subtract_from_parent', 'У человека останется shirt')]):
+        y = 40 + i * 1120
+        face_rules = add_comparison('WDV3RegionRules', 440, y, 'Лицо · ' + ('вычесть из человека' if i == 2 else 'отдельно'),
+                                    child_tag_route=route if i == 2 else 'separate')
+        face = add_comparison('WDV3YOLODetector', 840, y, 'Дочерний детектор лица',
+                              source_name='face', model='face_yolov9c.pt')
+        person_rules = add_comparison('WDV3RegionRules', 1240, y, 'Человек · ' + ('добавить от лица' if i == 1 else 'свои теги'),
+                                      child_tag_route=route if i == 1 else 'separate')
+        person = add_comparison('WDV3YOLODetector', 1640, y, 'Родитель: человек', source_name='person')
+        tagger = add_comparison('WDV3Tagger', 2040, y, route)
+        viewer = add_comparison('WDV3Preview', 2440, y, 'Пример: ' + expected)
+        for src, out, dst, inp in [(face_rules, 'rules', face, 'rules'),
+                (face, 'detectors', person_rules, 'child_detectors'), (person_rules, 'rules', person, 'rules'),
+                (person, 'detectors', tagger, 'detectors'), (image, 'IMAGE', tagger, 'images'),
+                (wd, 'wd_model', tagger, 'wd_model'), (image, 'IMAGE', viewer, 'images'),
+                (tagger, 'results_json', viewer, 'results_json')]:
+            wire(comparison, src, out, dst, inp)
+        comparison['groups'].append(dict(title=route, bounding=[410, y-32, 2590, 1070], color='#356381'))
+    comparison.update(last_node_id=len(comparison['nodes']), last_link_id=len(comparison['links']))
+    variants['comfyui_wdv3_child_subtraction.json'] = comparison
+    for sam in (False, True):
+        demo = dict(nodes=[], links=[], groups=[], config={}, version=.4,
+                    extra={'ds': {'scale': .55, 'offset': [40, 60]}})
+        def part(kind, x, y, title, **values):
+            item = node(len(demo['nodes'])+1, kind, [x, y], values)
+            item['title'] = title
+            demo['nodes'].append(item)
+            return item
+        image = part('LoadImage', 20, 20, 'Выберите изображение с человеком')
+        wd = part('WDV3ModelLoader', 20, 440, 'WD · теги полного кадра и региона')
+        rules = part('WDV3RegionRules', 420, 20, 'Маска · 10% · палитра внизу' if sam else 'Человек · 20 px · палитра внизу',
+                     wd_view_enabled=True, padding_unit='percent' if sam else 'px',
+                     padding_value=10 if sam else 20, background_color='#0000FF')
+        rules['size'][1] = 1180
+        source = (part('WDV3SAMSource', 830, 20, 'Маска · padding_px заменён правилами',
+                       view_mode='mask', padding_px=12, source_name='person') if sam else
+                  part('WDV3YOLODetector', 830, 20, 'YOLO · исходный bbox', source_name='person'))
+        collect = part('WDV3CollectEvidence', 1240, 20, 'Исходные оценки WD')
+        filtered = part('WDV3ApplyFilters', 1240, 400, 'Фильтры · remove_from_regions в правилах')
+        inspect = part('WDV3Inspect', 1650, 20, 'Выберите person #0 → Вход WD')
+        inspect['size'] = [620, 1080]
+        port = 'sources' if sam else 'detectors'
+        if sam:
+            loader = part('WDV3SAMLoader', 830, 520, 'SAM · поиск человека')
+            wire(demo, loader, 'sam_model', collect, 'sam_model')
+        for src, out, dst, inp in [(rules,'rules',source,'rules'), (source,port,collect,port),
+                (image,'IMAGE',collect,'images'), (wd,'wd_model',collect,'wd_model'),
+                (collect,'evidence',filtered,'evidence'), (filtered,'results',inspect,'results')]:
+            wire(demo,src,out,dst,inp)
+        expected = ('Пример: маска на весь кадр 300×200 → 360×240, синие поля и фон' if sam else
+                    'Пример: bbox 200×100 в 5 px от края → 240×140, 5 слева и 35 справа')
+        demo['groups'].append(dict(title=expected, bounding=[390,-45,1920,1280],color='#356381'))
+        demo.update(last_node_id=len(demo['nodes']),last_link_id=len(demo['links']))
+        variants['comfyui_wdv3_padding_' + ('sam' if sam else 'yolo') + '.json'] = demo
+    demo = dict(nodes=[], links=[], groups=[], config={}, version=.4,
+                extra={'ds': {'scale': .4, 'offset': [40, 100]}})
+    image = part('LoadImage', 20, 20, 'Один кадр для всех фонов')
+    wd = part('WDV3ModelLoader', 20, 450, 'Общая модель WD')
+    loader = part('WDV3SAMLoader', 20, 780, 'SAM · один поиск человека')
+    for i, (title, color) in enumerate([('Белый','#FFFFFF'), ('Чёрный','#000000'),
+                                        ('Серый','#808080'), ('Синий','#0000FF')]):
+        x, y = 450 + (i % 2)*1980, 20 + (i // 2)*1330
+        rules = part('WDV3RegionRules',x,y,title+' · палитра внизу',wd_view_enabled=True,
+                     padding_unit='px',padding_value=0,background_color=color)
+        rules['size'][1] = 1180
+        query = part('WDV3SAMSource',x+410,y,'person · маска без отступа',
+                     view_mode='mask',source_name='person',max_regions=1)
+        collect = part('WDV3CollectEvidence',x+810,y,'WD · '+title)
+        filtered = part('WDV3ApplyFilters',x+810,y+400,'Одинаковые пороги')
+        inspect = part('WDV3Inspect',x+1210,y,title+' · выберите person #0')
+        inspect['size'] = [620,1100]
+        for src,out,dst,inp in [(rules,'rules',query,'rules'), (query,'sources',collect,'sources'),
+                (loader,'sam_model',collect,'sam_model'), (image,'IMAGE',collect,'images'),
+                (wd,'wd_model',collect,'wd_model'), (collect,'evidence',filtered,'evidence'),
+                (filtered,'results',inspect,'results')]:
+            wire(demo,src,out,dst,inp)
+        demo['groups'].append(dict(title=title+' фон · '+color+' · сравните оценки одного региона',
+                                   bounding=[x-25,y-60,1890,1270],color='#356381'))
+    demo.update(last_node_id=len(demo['nodes']),last_link_id=len(demo['links']))
+    variants['comfyui_wdv3_sam_background_comparison.json'] = demo
+    from wdv3_workflow_builder.Scripts.tag_recipes import FIELDS
+    def rule_demo():
+        return dict(nodes=[],links=[],groups=[],config={},version=.4,
+                    extra={'ds':{'scale':.45,'offset':[60,100]}})
+
+    def finish_demo(slug):
+        demo.update(last_node_id=len(demo['nodes']),last_link_id=len(demo['links']))
+        variants[f'comfyui_wdv3_{slug}.json']=demo
+
+    def view_rules(local,x,y,title):
+        merge=part('WDV3MergeTagSets',x,y,'Объединить · '+title)
+        viewer=part('WDV3Inspect',x+400,y,title)
+        viewer['size']=[560,850]
+        wire(demo,local,'tag_sets',merge,'tag_sets')
+        wire(demo,merge,'results',viewer,'results')
+
+    def local_rules(x,y,settings=None):
+        example=part('WDV3TagRuleExample',x,y,'Два человека · у первого синие глаза, у второго красные')
+        if settings:
+            wire(demo,settings,'rules',example,'rules')
+        local=part('WDV3FilterTagSets',x,y+220,'Оценки без моделей')
+        wire(demo,example,'evidence',local,'evidence')
+        return local
+
+    demo=rule_demo()
+    local=local_rules(0,0)
+    test=part('WDV3TagRuleCondition',0,460,'Есть родитель?',test='regions_exist',relation='parent')
+    for index,(action,expected) in enumerate([
+            ('copy','У каждого тела цвет глаз своего лица; в caption нет pigeon-toed'),
+            ('union','Оба тела получают свой цвет глаз'),('subtract','У тела №0 останется shirt'),
+            ('intersect','У тела №0 останется blue_eyes'),('replace_selected','Тело №1 получает red_eyes'),
+            ('move','В агрегатах лиц больше нет цвета глаз'),('add_literal','В каждом теле marker:0.8'),
+            ('threshold','У тела №0 останется shirt:0.8, blue_eyes:0.6 удалён')]):
+        y=index*1060
+        op=part('WDV3CustomTagRule',410,y,action+' · лицо → тело',rule_id='face-'+action,
+                phase='aggregate',anchor_sources='face',source='literal' if action=='add_literal' else 'self',
+                target='parent',tag_regex='' if action in ('intersect','threshold','add_literal') else '.*_eyes',
+                mode='all' if action in ('intersect','threshold') else 'selected',
+                literal='marker' if action=='add_literal' else '',action=action,score=.6 if action=='threshold' else .8)
+        wire(demo,test,'condition',op,'condition')
+        if not index:
+            hide=part('WDV3CustomTagRule',810,y,'Убрать только вклад лиц',rule_id='hide-pose',
+                      phase='caption',anchor_sources='face',target='contribution',literal='pigeon-toed')
+            pair=part('WDV3CombineTagRules',1210,y,'Сначала перенос, затем вклад')
+            wire(demo,op,'custom_rules',pair,'first')
+            wire(demo,hide,'custom_rules',pair,'second')
+            op=pair
+        apply=part('WDV3ApplyTagRules',1210,y+260,'Применить к тем же оценкам')
+        wire(demo,local,'tag_sets',apply,'tag_sets')
+        wire(demo,op,'custom_rules',apply,'custom_rules')
+        view_rules(apply,1610,y,expected)
+        demo['groups'].append(dict(title=action+' · '+expected,bounding=[390,y-55,2220,990],color='#356381'))
+    finish_demo('custom_tag_rules')
+
+    demo=rule_demo()
+    view_rules(local_rules(0,0),410,0,'Без изменений · smile, pigeon-toed, blue_eyes у первого лица')
+    for index,(field,key) in enumerate(FIELDS.items(),1):
+        y=index*1330
+        value={'general_threshold':.8,'character_threshold':.9,'add_to_regions':'marker:0.8',
+               'remove_from_full':'scene','require_full_confirmation':'pigeon-toed',
+               'only_from_source':'shirt'}.get(field,'blue_eyes')
+        if field.endswith('_regex'):
+            value={'remove_tags_from_full':'sce.*','exclude_from_region':'pigeon-.*',
+                   'only_from_source':'shi.*'}.get(key[:-6],'blue_.*')
+        basic=part('WDV3RegionRules',0,y,field+' · '+str(value),**{field:value})
+        basic['size']=[380,1180]
+        copy=part('WDV3CopyBasicRule',440,y+570,'Отключить поле и включить копию',field=field,enabled=True)
+        wire(demo,basic,'rules',copy,'rules')
+        for column,settings in enumerate([basic,copy]):
+            x=850+column*1420
+            view_rules(local_rules(x,y,settings),x+400,y,('Копия' if column else 'Оригинал')+' · '+field)
+        demo['groups'].append(dict(title=field+' · результаты обеих ветвей должны совпасть',
+                                   bounding=[-20,y-55,3700,1270],color='#356381'))
+    finish_demo('basic_rule_copies')
+
+    demo=rule_demo()
+    copy=part('WDV3CustomTagRule',0,0,'Копировать цвет глаз каждого лица к телу',rule_id='face-copy',
+              phase='aggregate',anchor_sources='face',target='parent',action='copy',tag_regex='.*_eyes')
+    save=part('WDV3SaveConfig',420,0,'Разовая запись · для повтора укажите новое имя',preset_name='face_copy_demo')
+    wire(demo,copy,'postprocessing',save,'postprocessing')
+    load=part('WDV3LoadConfig',420,320,'Эталон · для своей копии выберите Saved: face_copy_demo',preset='Example: custom_rule_demo')
+    loaded=local_rules(830,320)
+    wire(demo,load,'postprocessing',loaded,'postprocessing')
+    view_rules(loaded,1230,320,'Из пресета · body #1 получает red_eyes')
+    attached=part('WDV3RegionRules',420,1450,'То же правило внутри Region Tag Rules')
+    attached['size']=[380,1180]
+    wire(demo,copy,'custom_rules',attached,'custom_rules')
+    view_rules(local_rules(830,1450,attached),1230,1450,'Через источник · body #1 получает red_eyes')
+    finish_demo('tag_rule_preset')
+    demo=rule_demo()
+    fixture=part('WDV3EnsembleExample',0,0,'Тест без файлов · A сильнее на smile, B на hat')
+    a=part('WDV3WDMember',0,210,'A · smile 0.75, hat 0.25',member_id='A',memory_mb=1)
+    b=part('WDV3WDMember',0,540,'B · smile 0.125, hat 0.875',member_id='B',memory_mb=1)
+    wire(demo,fixture,'model_a',a,'wd_model')
+    wire(demo,fixture,'model_b',b,'wd_model')
+    wire(demo,a,'members',b,'previous_members')
+    for i,(mode,method,expected) in enumerate([
+            ('sequential','max','hat 0.875, smile 0.75'),
+            ('parallel','weighted_mean','hat 0.5625, smile 0.4375'),
+            ('auto','selected','только hat 0.875 от B')]):
+        y=i*940
+        schedule=part('WDV3ModelSchedule',430,y,'Ресурсы · '+mode,mode=mode,reserve_mb=0)
+        ensemble=part('WDV3WDEnsemble',830,y,'До порогов · '+method,general=method,general_member='B',
+                      ratings='selected',ratings_member='A')
+        collect=part('WDV3CollectEvidence',1240,y,'Те же входы для A и B')
+        filtered=part('WDV3ApplyFilters',1240,y+360,'Порог general 0.35')
+        inspect=part('WDV3Inspect',1660,y,'Ожидается: '+expected)
+        inspect['size']=[620,810]
+        for src,out,dst,inp in [(b,'members',ensemble,'members'),(schedule,'schedule',ensemble,'schedule'),
+                (fixture,'images',collect,'images'),(ensemble,'wd_model',collect,'wd_model'),
+                (collect,'evidence',filtered,'evidence'),(filtered,'results',inspect,'results')]:
+            wire(demo,src,out,dst,inp)
+        demo['groups'].append(dict(title=f'{mode} · {method} → {expected} · откройте «Ансамбль WD» в Inspect',
+                                   bounding=[405,y-50,1910,890],color='#356381'))
+    finish_demo('wd_ensemble')
+    demo=rule_demo()
+    demo['extra']['ds']['scale']=.65
+    raw=part('WDV3TagRuleExample',0,0,'Кадр 200×100 · два человека, лица и глаза')
+    filtered=part('WDV3ApplyFilters',420,0,'Готовые оценки · модели не нужны')
+    inspect=part('WDV3Inspect',1740,0,'Выберите face #1 · исходная рамка [100,0,150,50]')
+    inspect['size']=[560,1010]
+    wire(demo,raw,'evidence',filtered,'evidence')
+    wire(demo,filtered,'results',inspect,'results')
+    previous=None
+    for i,(title,fields) in enumerate([
+            ('1 · Пиксели: x1,x2,y1,y2',dict(profile_name='shuffled',coordinate_order='x1,x2,y1,y2')),
+            ('2 · MOSS: y1,x1,y2,x2 от центра',dict(profile_name='moss',preset='MOSS Layout',
+                template='<bbox>{y1},{x1},{y2},{x2}</bbox>')),
+            ('3 · Центр лица относительно тела',dict(profile_name='relative',preset='YOLO',
+                reference='parent',precision=5))]):
+        current=part('WDV3CoordinateSettings',i*420,330,title,**fields)
+        current['size']=[380,690]
+        if previous:
+            wire(demo,previous,'coordinate_profiles',current,'previous_profiles')
+        previous=current
+    save=part('WDV3SaveRegionResults',1270,250,'Отправить все три формата в один JSON',
+              output_directory='output/wdv3',filename='coordinates-demo',write_mode='skip')
+    save['size']=[415,720]
+    wire(demo,previous,'coordinate_profiles',save,'coordinate_profiles')
+    wire(demo,filtered,'results',save,'results')
+    demo['groups'].append(dict(title='face #1 → [100,150,0,50] · MOSS [-50,0,0,50] · YOLO [0.25,0.25,0.5,0.5]',
+                               bounding=[-25,265,1260,795],color='#356381'))
+    demo['extra']['description']='Откройте coordinates-demo.regions.json → images[0].regions → face #1 → coordinates. Для повтора с изменениями задайте новое имя или overwrite.'
+    finish_demo('coordinate_settings')
+    demo=rule_demo()
+    demo['extra']['ds']['scale']=.85
+    compare=part('WDV3CompareTags',20,80,'1 · Запустите demo без моделей',mode='demo')
+    compare['size']=[410,300]
+    for i,(port,title) in enumerate([('report_html','2 · Откройте HTML → выберите circle'),
+                                     ('comparison_json','3 · Для Release Tag Reference + feedback.json')]):
+        preview=part('PreviewAny',490,65+200*i,title)
+        preview['size']=[480,155]
+        wire(demo,compare,port,preview,'source')
+    demo['groups'].append(dict(title='circle: 1 и 3 — да, 2 — нет. Скачайте решения в HTML.',
+                               bounding=[-5,0,1000,460],color='#356381'))
+    demo['extra']['description']='Для Test_Yolo_WD выберите одноимённый режим и verified_txt. Для своих запусков — packages.'
+    finish_demo('tag_delta_review')
     txt_graph = workflow()
     tagger = next(n for n in txt_graph['nodes'] if n['type']=='WDV3Tagger')
     saver = node(90, 'WDV3SaveResult', [1640,20], {'save_txt':True,'save_json':False,
@@ -480,6 +732,23 @@ def build(root, only=None):
     txt_graph['last_link_id']=max(row[0] for row in txt_graph['links'])
     txt_graph['extra']['description']='Load an image and select a tagger model. Save Result receives only tags. save_txt=true, save_json=false. Expected: output/wdv3/tags-only.txt contains the exact tags; no JSON input or JSON file is needed. Set overwrite=true to replace an existing TXT.'
     variants['comfyui_wdv3_save_txt_only.json']=txt_graph
+    portable = workflow()
+    tagger = portable['nodes'][3]
+    settings = node(6, 'WDV3ResultSaveSettings', [820, 520], dict(
+        txt_mode='append', json_mode='skip', package_mode='skip',
+        save_package=True, include_preview=True, include_crops=True))
+    saver = node(7, 'WDV3SaveResult', [1810, 20], dict(
+        filename='example', output_directory='output/wdv3', overwrite=False))
+    portable['nodes'].extend([settings, saver])
+    for name in ('tags', 'results_json', 'result_package'):
+        wire(portable, tagger, name, saver, name)
+    wire(portable, settings, 'save_settings', saver, 'save_settings')
+    portable.update(last_node_id=7, last_link_id=max(link[0] for link in portable['links']))
+    portable['extra']['description'] = (
+        'Select an image and WD model. Open output/wdv3/example.package/manifest.json. '
+        'Connect SAM to Tag Image / Regions for masks or YOLO for boxes. '
+        'TXT appends missing tags; existing JSON and package are skipped.')
+    variants['comfyui_wdv3_result_files.json'] = portable
     region_graph = workflow(yolo=True)
     tagger = next(n for n in region_graph['nodes'] if n['type'] == 'WDV3Tagger')
     saver = node(91, 'WDV3SaveRegionResults', [1660, 20], {

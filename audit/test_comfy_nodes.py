@@ -74,7 +74,8 @@ class ComfyTests(unittest.TestCase):
         images = torch.stack([torch.ones(4, 4, 3), torch.zeros(4, 4, 3)])
         result = nodes.WDTagger().tag(images, model, remove_tags="light tag",
                                      prefix_tags="first", suffix_tags="last")
-        texts, details, _ = result["result"]
+        texts, details, _, package = result["result"]
+        self.assertEqual(len(package.data()["images"]), 2)
         self.assertEqual(len(texts), 2)
         self.assertNotIn("light tag", texts[0])
         self.assertIn(r"hero \(series\)", texts[0])

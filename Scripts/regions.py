@@ -89,6 +89,30 @@ def dilate_rectangle(mask: Mask, px: int, py: int) -> Mask:
     return counts > 0
 
 
+def pixel_box(box):
+    """Cover fractional detector coordinates without modifying the saved bbox."""
+    x, y, right, bottom = box
+    return [math.floor(x), math.floor(y), math.ceil(right), math.ceil(bottom)]
+
+
+def _axis(start, end, size, config):
+    length = end - start
+    amount = config.padding_value
+    if config.padding_unit == 'percent':
+        amount = length * amount / 100
+    elif config.padding_unit == 'fraction':
+        amount *= length
+    if not math.isfinite(amount):
+        raise ValueError('WD padding too large')
+    pad = math.ceil(amount)
+    if config.edge_policy == 'clip':
+        return pad, max(0, start-pad), min(size, end+pad)
+    desired = length + 2*pad
+    slack = size - desired
+    origin = min(max(start-pad, min(0, slack)), max(0, slack))
+    return pad, origin, origin + desired
+
+
 def prepare_region_view(image: Image.Image, geometry: RegionGeometry,
                         config: RegionViewConfig, mask: Mask | None = None
                         ) -> tuple[Image.Image, RegionViewMetadata]:
@@ -104,14 +128,16 @@ def prepare_region_view(image: Image.Image, geometry: RegionGeometry,
             raise ValueError("Mask and bbox disagree")
     if config.mode == "mask" and mask is None:
         raise ValueError("mask mode requires an original mask")
-    factor_x, factor_y = (x2-x1, y2-y1) if config.padding_unit == "fraction" else (1, 1)
-    px, py = math.ceil(factor_x*config.padding_value), math.ceil(factor_y*config.padding_value)
-    crop_bbox = [max(0, x1-px), max(0, y1-py), min(width, x2+px), min(height, y2+py)]
+    px, left, right = _axis(x1, x2, width, config)
+    py, top, bottom = _axis(y1, y2, height, config)
+    size = (right-left, bottom-top)
+    if config.edge_policy == 'redistribute' and (max(size) > 16384 or math.prod(size) > 16777216):
+        raise ValueError(f'WD input too large: {size}, максимум 16384 по оси и 16777216 пикселей')
+    crop_bbox = [max(0, left), max(0, top), min(width, right), min(height, bottom)]
     a, b, c, d = crop_bbox
     crop = image.crop((a, b, c, d))
     if config.mode == "mask" and mask is not None:
         visible = dilate_rectangle(mask, px, py)
-        a, b, c, d = crop_bbox
         pixels = np.array(crop)
         pixels[~visible[b:d, a:c]] = config.background_rgb
         crop.close()
@@ -123,6 +149,16 @@ def prepare_region_view(image: Image.Image, geometry: RegionGeometry,
         "crop_bbox": crop_bbox, "offset": [-crop_bbox[0], -crop_bbox[1]],
         "background_rgb": list(config.background_rgb), "transform_version": 1, "fingerprint": "",
     }
+    if config.edge_policy == 'redistribute':
+        dest = [a-left, b-top]
+        if crop.size != size:
+            with crop:
+                canvas = Image.new("RGB", size, config.background_rgb)
+                canvas.paste(crop, tuple(dest))
+            crop = canvas
+        metadata.update(transform_version=2, edge_policy=config.edge_policy, target_size=list(size),
+                        window=[left, top, right, bottom], offset=[-left, -top],
+                        destination_offset=dest, fill_px=[*dest, right-c, bottom-d])
     metadata["fingerprint"] = hashlib.sha256(json.dumps(
         [content, {key: value for key, value in geometry.items() if key != "mask_path"},
          mask_digest(mask) if mask is not None else None, metadata],

@@ -42,8 +42,16 @@ class DetectorConfig:  # pylint: disable=R0902  # Public configuration fields.
     allowed_tags_regex: Optional[List[str]] = None
     full_image_only_tags_regex: Optional[List[str]] = None
     children: InitVar[dict | None] = None
+    wd_view: InitVar[dict | None] = None
+    custom_rules: InitVar[list | None] = None
 
-    def __post_init__(self, children=None):
+    def __post_init__(self, children=None, wd_view=None, custom_rules=None):
+        from .custom_rules import rules
+        self.custom_rules = rules(custom_rules) if custom_rules is not None else []
+        if wd_view is not None:
+            from .sam_config import wd_config
+            wd_config(wd_view)
+        self.wd_view = deepcopy(wd_view)
         self._children = deepcopy(children)
         if self.classes is None:
             self.classes = [0]
@@ -67,6 +75,10 @@ class DetectorConfig:  # pylint: disable=R0902  # Public configuration fields.
 
     def to_dict(self):
         value = asdict(self)
+        if self.custom_rules:
+            value['custom_rules'] = deepcopy(self.custom_rules)
+        if self.wd_view is not None:
+            value['wd_view'] = deepcopy(self.wd_view)
         if self._children is not None:
             value['children'] = deepcopy(self._children)
         return value

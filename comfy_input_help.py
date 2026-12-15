@@ -17,6 +17,23 @@ _calculation = [{
 }]
 
 EXAMPLES = {
+    'dataset_folder': r'D:\Dataset',
+    'current_packages': r'D:\Results\after',
+    'previous_packages': r'D:\Results\before',
+    'reference_version': r'D:\ComfyUI\output\wdv3\tag-review\versions\<base>\<hash>.json',
+    'comparison_file': r'D:\ComfyUI\output\wdv3\tag-review\review-123\comparison.json',
+    'feedback_file': r'D:\Downloads\feedback.json',
+    'profile_name': 'moss',
+    'coordinate_order': 'x1,x2,y1,y2',
+    'template': '<bbox>{y1},{x1},{y2},{x2}</bbox>',
+    'rule_id':'face_eyes',
+    'anchor_sources':'person/face',
+    'source_names':'person/face',
+    'target_names':'person',
+    'literal':'blue_eyes, smile',
+    'condition_tag':'smile',
+    'background_color': '#0000FF',
+    'directory_override': 'C:/dataset/results',
     'rules_json': '[{"id":"apron","all_of":["apron"],"remove":["dress"]}]',
     'remove_tags': 'watermark, blurry',
     'prefix_tags': 'highres',

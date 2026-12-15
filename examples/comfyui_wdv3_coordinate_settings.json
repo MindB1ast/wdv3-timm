@@ -1,0 +1,474 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "type": "WDV3TagRuleExample",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "rules",
+          "type": "WDV3_RULES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3TagRuleExample"
+      },
+      "widgets_values": [],
+      "title": "Кадр 200×100 · два человека, лица и глаза"
+    },
+    {
+      "id": 2,
+      "type": "WDV3ApplyFilters",
+      "pos": [
+        420,
+        0
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": 1
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "links": [
+            2,
+            6
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ApplyFilters"
+      },
+      "widgets_values": [],
+      "title": "Готовые оценки · модели не нужны"
+    },
+    {
+      "id": 3,
+      "type": "WDV3Inspect",
+      "pos": [
+        1740,
+        0
+      ],
+      "size": [
+        560,
+        1010
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 2
+        },
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": null
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "link": null
+        },
+        {
+          "name": "tag_sets",
+          "type": "WDV3_TAG_SETS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "WDV3_REPORT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3Inspect"
+      },
+      "widgets_values": [],
+      "title": "Выберите face #1 · исходная рамка [100,0,150,50]"
+    },
+    {
+      "id": 4,
+      "type": "WDV3CoordinateSettings",
+      "pos": [
+        0,
+        330
+      ],
+      "size": [
+        380,
+        690
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "previous_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "coordinate_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CoordinateSettings"
+      },
+      "widgets_values": [
+        "shuffled",
+        "pixels",
+        "x1,x2,y1,y2",
+        "bbox",
+        "image",
+        "preset",
+        0.0,
+        1000.0,
+        "preset",
+        "top_left",
+        false,
+        false,
+        "preset",
+        -1,
+        "nearest",
+        ""
+      ],
+      "title": "1 · Пиксели: x1,x2,y1,y2"
+    },
+    {
+      "id": 5,
+      "type": "WDV3CoordinateSettings",
+      "pos": [
+        420,
+        330
+      ],
+      "size": [
+        380,
+        690
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "previous_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "coordinate_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "links": [
+            4
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CoordinateSettings"
+      },
+      "widgets_values": [
+        "moss",
+        "MOSS Layout",
+        "",
+        "bbox",
+        "image",
+        "preset",
+        0.0,
+        1000.0,
+        "preset",
+        "top_left",
+        false,
+        false,
+        "preset",
+        -1,
+        "nearest",
+        "<bbox>{y1},{x1},{y2},{x2}</bbox>"
+      ],
+      "title": "2 · MOSS: y1,x1,y2,x2 от центра"
+    },
+    {
+      "id": 6,
+      "type": "WDV3CoordinateSettings",
+      "pos": [
+        840,
+        330
+      ],
+      "size": [
+        380,
+        690
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "previous_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "coordinate_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "links": [
+            5
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CoordinateSettings"
+      },
+      "widgets_values": [
+        "relative",
+        "YOLO",
+        "",
+        "bbox",
+        "parent",
+        "preset",
+        0.0,
+        1000.0,
+        "preset",
+        "top_left",
+        false,
+        false,
+        "preset",
+        5,
+        "nearest",
+        ""
+      ],
+      "title": "3 · Центр лица относительно тела"
+    },
+    {
+      "id": 7,
+      "type": "WDV3SaveRegionResults",
+      "pos": [
+        1270,
+        250
+      ],
+      "size": [
+        415,
+        720
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 6
+        },
+        {
+          "name": "coordinate_profiles",
+          "type": "WDV3_COORDINATE_PROFILES",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "json_path",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3SaveRegionResults"
+      },
+      "widgets_values": [
+        "output/wdv3",
+        "coordinates-demo",
+        0,
+        "skip",
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        "all",
+        0,
+        false
+      ],
+      "title": "Отправить все три формата в один JSON"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "WDV3_EVIDENCE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "WDV3_RESULTS"
+    ],
+    [
+      3,
+      4,
+      0,
+      5,
+      0,
+      "WDV3_COORDINATE_PROFILES"
+    ],
+    [
+      4,
+      5,
+      0,
+      6,
+      0,
+      "WDV3_COORDINATE_PROFILES"
+    ],
+    [
+      5,
+      6,
+      0,
+      7,
+      2,
+      "WDV3_COORDINATE_PROFILES"
+    ],
+    [
+      6,
+      2,
+      0,
+      7,
+      1,
+      "WDV3_RESULTS"
+    ]
+  ],
+  "groups": [
+    {
+      "title": "face #1 → [100,150,0,50] · MOSS [-50,0,0,50] · YOLO [0.25,0.25,0.5,0.5]",
+      "bounding": [
+        -25,
+        265,
+        1260,
+        795
+      ],
+      "color": "#356381"
+    }
+  ],
+  "config": {},
+  "version": 0.4,
+  "extra": {
+    "ds": {
+      "scale": 0.65,
+      "offset": [
+        60,
+        100
+      ]
+    },
+    "description": "Откройте coordinates-demo.regions.json → images[0].regions → face #1 → coordinates. Для повтора с изменениями задайте новое имя или overwrite."
+  },
+  "last_node_id": 7,
+  "last_link_id": 6
+}

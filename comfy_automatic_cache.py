@@ -1,7 +1,6 @@
 """Persistent evidence behind the existing tagging nodes; no additional graph stages."""
 import base64
 from copy import deepcopy
-from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
 
@@ -25,6 +24,12 @@ def cached_evidence(frames,runtime,*,options=None,detectors=None,sam_model=None,
     options=dict(options or {})
     from .comfy_nested import has_nested, collect_nested
     nested_sources = sources or (sam_regions[0]['sources'] if sam_regions else None)
+    from .comfy_ensemble import Ensemble
+    if isinstance(runtime,Ensemble):
+        from .comfy_ensemble_run import collect as scheduled
+        return scheduled(frames,runtime,options=options,detectors=detectors,sam_model=sam_model,
+                         sources=nested_sources,sam_regions=sam_regions,image_paths=image_paths,
+                         dataset_root=dataset_root,progress=progress)
     if has_nested(detectors, nested_sources):
         return collect_nested(frames, runtime, detectors=detectors, sam_model=sam_model,
                               sources=nested_sources, sam_regions=sam_regions,
@@ -54,7 +59,7 @@ def cached_evidence(frames,runtime,*,options=None,detectors=None,sam_model=None,
             if config.model_path not in models:
                 models[config.model_path]=load_yolo_model(config.model_path,path.parent,allow_download=True).to('cpu')
             path=detector_path(config.model_path).resolve()
-        rules={k:v for k,v in asdict(config).items() if k not in ('name','model_path','confidence','classes')}
+        rules={k:v for k,v in config.to_dict().items() if k not in ('name','model_path','confidence','classes')}
         branches.append(dict(kind='yolo',name=config.name,confidence=config.confidence,classes=config.classes,
                              rules=rules,model=dict(local_path=str(path),files={'weights':str(path)},
                                                    adapter='legacy-yolo-v1',compute={'device':config.device})))
@@ -82,10 +87,8 @@ def cached_evidence(frames,runtime,*,options=None,detectors=None,sam_model=None,
             raw=RegionTagger(runtime.model,runtime.transform,runtime.labels,runtime.device).score_batch(images)
             return [{cat:{tag:float(value) for tag,value in row[cat].items()} for cat in ('general','character','ratings')} for row in raw]
         finally:runtime.model.to('cpu')
-    class GeometryOnly:
-        def tag_batch(self,images,rules):return [{} for _ in images]
     def detect(image,source):
-        rows=tag_regions(image,GeometryOnly(),[by_name[source['name']]],models,options.get('region_batch_size',8))[source['name']]
+        rows=tag_regions(image,None,[by_name[source['name']]],models,options.get('region_batch_size',8))[source['name']]
         return {'regions':rows}
     current_index=0
     def saved_masks(image,source):

@@ -136,6 +136,9 @@ def sam_tag_regions(image, record, tagger, batch_size):
     for source in record["sources"]:
         rules = DetectorConfig(source["name"], "sam3", **source["rules"])
         view = RegionViewConfig(mode=source["view_mode"], padding_value=source["padding_px"])
+        if rules.wd_view:
+            from .Scripts.sam_config import wd_config
+            view = wd_config(rules.wd_view, source['view_mode'])
         rows = record["regions"][source["name"]]
         regions = []
         for start in range(0, len(rows), batch_size):
@@ -175,7 +178,8 @@ def scan_folder(directory, recursive, start, limit):
         raise FileNotFoundError(f"Image folder not found: {root}")
     def candidates():
         for directory,folders,names in os.walk(root,followlinks=False):
-            folders[:]=[name for name in folders if name!='.wdv3']
+            folders[:]=[name for name in folders if name != '.wdv3' and not
+                        (name.endswith('.package') and (Path(directory)/name/'manifest.json').is_file())]
             yield from (Path(directory)/name for name in names)
             if not recursive:folders.clear()
     files = sorted((p for p in candidates()
@@ -189,36 +193,39 @@ def scan_folder(directory, recursive, start, limit):
 
 def tag_folder(files, runtime, options, *, detectors=None, sam_settings=None, sources=None,
                sam_batch_size=1, output_directory=None, save_txt=False, save_json=False,
-               overwrite=False, progress=None, postprocessing=None):
+               overwrite=False, progress=None, postprocessing=None, snapshot=None, save_settings=None, report=None,
+               package_images=None):
+    from .Scripts import result_files
+    settings = result_files.save_settings(save_settings, overwrite=overwrite, txt=save_txt, json=save_json)
     from .Scripts.tag_postprocessing import validate_chain, apply_chain
     chain = validate_chain([] if postprocessing is None else postprocessing)
     sam_batch_size = options.get('sam_batch_size', sam_batch_size)
     paths = files["paths"]
     root = Path(files["root"])
     destinations = {}
-    if save_txt or save_json:
-        out = Path(output_directory).expanduser().resolve()
+    if save_txt or save_json or settings["save_package"]:
+        directory = settings["directory_override"] or output_directory
+        if not directory or not str(directory).strip():
+            raise ValueError("Output directory must not be empty")
+        out = Path(directory).expanduser().resolve()
         used = set()
+        inputs = {path.resolve() for path in paths}
         for path in paths:
-            targets = {}
-            for suffix, enabled in [(".txt", save_txt), (".json", save_json)]:
-                if enabled:
-                    # Keep original extension: a.jpg and a.png cannot collide.
-                    target = out / (str(path.relative_to(root)) + suffix)
-                    if target in used:
-                        raise FileExistsError(f"Output paths collide: {target}")
-                    if target.exists() and not overwrite:
-                        raise FileExistsError(f"Result file already exists: {target}. In Tag Folder enable overwrite "
-                                              "to update saved TXT/JSON, or disable save_txt and save_json to view results only. "
-                                              "This controls file saving, not inference; cache_mode=reuse_only still prevents inference.")
-                    if target.resolve() == path.resolve():
-                        raise ValueError("Output must not overwrite an input image")
-                    targets[suffix] = target
-                    used.add(target)
+            targets = result_files.plan_files(out, path.relative_to(root), settings, txt=save_txt, json=save_json)
+            for plan in targets.values():
+                if plan.path in used or plan.path in inputs:
+                    raise FileExistsError(f"Output paths collide: {plan.path}")
+                used.add(plan.path)
             destinations[path] = targets
     batch_size = options.get("image_batch_size", 4)
+    from .comfy_ensemble import Ensemble
+    if isinstance(runtime,Ensemble):
+        batch_size = runtime.schedule['work_batch']
     if batch_size < 1:
         raise ValueError("image_batch_size must be positive")
+    if snapshot is not None and (save_txt or save_json or settings["save_package"]):
+        from .comfy_workflow_snapshot import publish_folder_snapshot
+        publish_folder_snapshot(out, snapshot, used)
     tags, details = [], []
     for start in range(0, len(paths), batch_size):
         if progress:
@@ -230,27 +237,28 @@ def tag_folder(files, runtime, options, *, detectors=None, sam_settings=None, so
             from .comfy_automatic_cache import cached_evidence
             raw=cached_evidence(frames,runtime,options=options,detectors=detectors,sam_model=sam_settings,sources=sources,
                                 image_paths=chunk,dataset_root=root,progress=progress)
-            if raw is not None:
-                texts,encoded=outputs(merge_tag_sets(apply_chain(filter_tag_sets(raw,options),chain)) if chain else apply_filters(raw,options))
-                records=[json.loads(row) for row in encoded]
-            else:
+            if raw is None:
                 regions = cached_segment(frames, runtime, sam_settings, sources, sam_batch_size, progress, low_memory_mode=options.get('low_memory_mode',True)) if sam_settings else None
-                if chain:
-                    raw = collect(frames, runtime, options=options, detectors=detectors,
-                                  sam_regions=regions, image_paths=chunk, progress=progress)
-                    texts, encoded = outputs(merge_tag_sets(apply_chain(filter_tag_sets(raw, options), chain)))
-                    records = [json.loads(row) for row in encoded]
-                else:
-                    texts, records = tag_frames(frames, runtime, detectors=detectors, sam_regions=regions,
-                                               options=options, image_paths=chunk, progress=progress)
+                raw = collect(frames, runtime, options=options, detectors=detectors,
+                              sam_regions=regions, image_paths=chunk, progress=progress)
+            results = (merge_tag_sets(apply_chain(filter_tag_sets(raw, options), chain))
+                       if chain else apply_filters(raw, options))
+            texts, encoded = outputs(results)
+            records = [json.loads(row) for row in encoded]
+            package = None
+            if package_images is not None or settings["save_package"]:
+                from .Scripts.result_package import ResultPackage
+                data = results.data()
+                for path, frame in zip(chunk, data["frames"], strict=True):
+                    frame["dataset_relative_path"] = path.relative_to(root).as_posix()
+                package = ResultPackage.from_results(data)
+                if package_images is not None:
+                    package_images.extend(package.data()["images"])
         for offset, (path, text, record) in enumerate(zip(chunk, texts, records)):
             record["image_index"] = start + offset
             encoded = json_result(record)
-            for suffix, destination in destinations.get(path, {}).items():
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                # Exclusive creation protects existing data, including races after preflight.
-                with destination.open("w" if overwrite else "x", encoding="utf-8") as stream:
-                    stream.write(text if suffix == ".txt" else encoded)
+            result_files.write_files(destinations.get(path, {}), text, encoded, report,
+                                     package=package, index=offset, settings=settings)
             tags.append(text)
             details.append(encoded)
     if progress:

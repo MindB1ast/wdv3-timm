@@ -89,7 +89,7 @@ def cached_segment(frames, runtime, settings, sources, batch_size=1, progress=No
     weights = checkpoint / 'model.safetensors' if checkpoint.is_dir() else checkpoint
     stamps=[file_stamp(weights)]+[file_stamp(checkpoint/name) for name in ('config.json','processor_config.json','tokenizer_config.json')] if checkpoint.is_dir() else [file_stamp(weights)]
     key = digest([[frame_digest(f) for f in frames], settings, stamps,
-                  [{k:v for k,v in source.items() if k != 'rules'} for source in sources]])
+                  [{k:v for k,v in source.items() if k not in ('rules','view_mode','padding_px')} for source in sources]])
     cache = getattr(runtime, '_sam_cache', None)
     if cache is None: cache = runtime._sam_cache = OrderedDict()
     interrupt()
@@ -104,6 +104,11 @@ def cached_segment(frames, runtime, settings, sources, batch_size=1, progress=No
 
 
 def collect(frames, runtime, *, detectors=None, sam_regions=None, image_paths=None, options=None, progress=None):
+    from .comfy_ensemble import Ensemble
+    if isinstance(runtime,Ensemble):
+        from .comfy_automatic_cache import cached_evidence
+        return cached_evidence(frames,runtime,detectors=detectors,sam_regions=sam_regions,
+                               image_paths=image_paths,options=options,progress=progress)
     from .comfy_nested import has_nested, collect_nested
     if has_nested(detectors, sam_regions[0]['sources'] if sam_regions else None):
         return collect_nested(frames, runtime, detectors=detectors,
@@ -133,6 +138,9 @@ def collect(frames, runtime, *, detectors=None, sam_regions=None, image_paths=No
     cache = getattr(runtime, '_evidence_cache', None)
     if cache is None:
         cache = runtime._evidence_cache = OrderedDict()
+    boxes = getattr(runtime, '_yolo_boxes', None)
+    if boxes is None:
+        boxes = runtime._yolo_boxes = OrderedDict()
     if sam_regions is not None and len(sam_regions) != len(frames):
         raise ValueError('SAM and WD image counts differ')
     batch_size = options.get('region_batch_size', 8)
@@ -165,6 +173,9 @@ def collect(frames, runtime, *, detectors=None, sam_regions=None, image_paths=No
                 for r in sam['regions'][s['name']]]} for s in sam['sources']]
         geometry = {'yolo': [dict(geometry_config(c), weights=file_stamp(detector_path(c.model_path))) for c in configs], 'sam': sam_geometry,
                     'sam_model':sam.get('model_settings') if sam else None}
+        views = {c.name: c.wd_view for c in current_configs if c.wd_view}
+        if views:
+            geometry['wd_views'] = views
         geometries.append(geometry)
         keys.append(digest([frame_digest(frame), list(frame.size), metadata, geometry]))
     misses = list(dict.fromkeys(i for i,key in enumerate(keys) if key not in cache))
@@ -189,7 +200,9 @@ def collect(frames, runtime, *, detectors=None, sam_regions=None, image_paths=No
                 payload = deepcopy(cache[key]); cache.move_to_end(key)
             else:
                 full = raw_full[index]
-                detected = tag_regions(frame, raw, configs, models, batch_size)
+                geometry_key = digest([frame_digest(frame), frame.size, geometries[index]['yolo']])
+                saved = boxes.get(geometry_key, {})
+                detected = tag_regions(frame, raw, configs, models, batch_size, geometry=saved)
                 sam = sam_regions[index] if sam_regions is not None else None
                 if sam:
                     detected.update(sam_tag_regions(frame, sam, raw, batch_size))
@@ -203,6 +216,9 @@ def collect(frames, runtime, *, detectors=None, sam_regions=None, image_paths=No
                 for result in [full] + [r for rows in detected.values() for r in rows]:
                     result.pop('caption', None); result.pop('taglist', None)
                 geometries[index]['yolo']=[dict(geometry_config(c),weights=file_stamp(detector_path(c.model_path))) for c in configs]
+                boxes[digest([frame_digest(frame), frame.size, geometries[index]['yolo']])] = saved
+                while len(boxes) > 4:
+                    boxes.popitem(last=False)
                 payload = dict(image_id=digest([frame_digest(frame),list(frame.size)]), image_size=list(frame.size), image_png=png(frame),
                                full_image=full, detectors=detected, geometry=geometries[index])
                 cache[key] = deepcopy(payload)
@@ -214,7 +230,7 @@ def collect(frames, runtime, *, detectors=None, sam_regions=None, image_paths=No
                 while len(cache) > 4: cache.popitem(last=False)
             payload['image_index'] = index
             if image_paths is not None: payload['image_path'] = str(image_paths[index])
-            payload['source_settings'] = [asdict(c) for c in policies[index]]
+            payload['source_settings'] = [c.to_dict() for c in policies[index]]
             all_frames.append(payload)
         if progress: progress(len(frames), len(frames))
     finally:
@@ -310,8 +326,14 @@ def filter_tag_sets(evidence, options=None, configs=None):
             raise ValueError('Filter source settings must match collected sources')
         for current in settings:
             previous = next(row for row in original['source_settings'] if row['name'] == current.name)
+            if current.wd_view != previous.get('wd_view'):
+                raise ValueError('WD view changed; collect new evidence before filtering')
             if geometry_config(current) != geometry_config(DetectorConfig.from_dict(previous)):
                 raise ValueError('Detection parameters changed; collect new evidence before filtering')
+        declared = [c.to_dict() for c in settings]
+        if any(c.custom_rules for c in settings):
+            from .Scripts.tag_recipes import adapt
+            settings = [adapt(c) for c in settings]
         characters = set(original['full_image'].get('character', {}))
         full = filter_record(original['full_image'], DetectorConfig('full', ''),
                              options.get('general_threshold', .35), options.get('character_threshold', .75), characters)
@@ -325,7 +347,9 @@ def filter_tag_sets(evidence, options=None, configs=None):
                     row.update(general={}, character={}, ratings={}, caption='', taglist='',
                                decisions={'general': {}, 'character': {}}, provenance={})
         detail = {**original, 'full_image': full, 'detectors': detected}
-        detail.update(settings={'options': options, 'sources': [asdict(c) for c in settings],
+        if declared != [c.to_dict() for c in settings]:
+            detail['declared_sources'] = declared
+        detail.update(settings={'options': options, 'sources': [c.to_dict() for c in settings],
                                 'sam_model': original['geometry'].get('sam_model')},
                       schema_version=1, stage='tag_sets', model=data['model'])
         if detail.get('cascade'):
@@ -337,6 +361,9 @@ def filter_tag_sets(evidence, options=None, configs=None):
     if any(frame.get('cascade') for frame in frames):
         from .comfy_cascade_tags import apply_local_operations
         result = apply_local_operations(result)
+    if options.get('custom_rules') or any(s.get('custom_rules') for f in frames for s in f['settings']['sources']):
+        from .comfy_custom_rules import install
+        result = install(result,[],attached=True)
     return result
 
 
@@ -352,6 +379,9 @@ def merge_tag_sets(tag_sets):
     if 'manual_text_source' in data:
         raise ValueError('Merge Tag Sets не поддерживает тестовые наборы из Tag Sets from Text. '
                          'Подключите выход tag_sets к Tag Sets to Text.')
+    if any(frame.get('rule_plan') for frame in data['frames']):
+        from .comfy_custom_rules import merge
+        return merge(data)
     if any(frame.get('cascade') for frame in data['frames']):
         from .comfy_cascade_tags import merge_cascade_tag_sets
         if all(f.get('cascade', {}).get('nested_rules') for f in data['frames']):
@@ -439,7 +469,7 @@ def merge_tag_sets(tag_sets):
                 local = local_records.get((item['source'], item['region_id']))
                 if local is not None and item['tag'] in local['decisions'][item['category']]:
                     local['decisions'][item['category']][item['tag']]['matched_rules'] = deepcopy(matches)
-        detail.update(merged_tags=merged, decisions=decisions, settings={'options':options,'sources':[asdict(c) for c in settings],
+        detail.update(merged_tags=merged, decisions=decisions, settings={'options':options,'sources':[c.to_dict() for c in settings],
                       'sam_model':original['geometry'].get('sam_model')},
                       schema_version=1, stage='results', model=data['model'])
         if data.get('postprocessing'):

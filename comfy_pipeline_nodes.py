@@ -54,7 +54,8 @@ class WDCollectEvidence(io.ComfyNode):
             frame.pop('full_image',None)
             for rs in frame['detectors'].values():
                 for r in rs:
-                    for category in ['general','character','ratings']:r.pop(category,None)
+                    for category in ['general','character','ratings','member_scores','member_keys','combination_id']:
+                        r.pop(category,None)
         return io.NodeOutput(evidence,Bundle.pack('regions',geometry))
 
 

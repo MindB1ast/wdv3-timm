@@ -91,6 +91,9 @@ def _check_cycles(pairs):
 
 def validate_operation(value):
     """Normalize a versioned redundancy operation, without inference or I/O."""
+    if isinstance(value, dict) and value.get('operation') == 'custom_rule':
+        from .custom_rules import validate
+        return validate(value)
     if isinstance(value, dict) and value.get('operation') == 'conditional_remove':
         return validate_conditional(value)
     defaults = dict(schema_version=1, operation='remove_redundant', explicit_enabled=False,
@@ -167,7 +170,10 @@ def operation_from_fields(relations_json='[]', protected_tags='', scope='all', s
 def validate_chain(value):
     if not isinstance(value, list):
         raise ValueError('postprocessing must be an ordered array')
-    return [validate_operation(operation) for operation in value]
+    from .custom_rules import unique_ids
+    chain = [validate_operation(operation) for operation in value]
+    unique_ids(chain)
+    return chain
 
 
 def _format(record):
@@ -267,6 +273,9 @@ def local_decisions(frame):
 
 def apply_chain(tag_sets: Bundle, operations: list) -> Bundle:
     operations = validate_chain(operations)
+    if any(op['operation']=='custom_rule' for op in operations):
+        from ..comfy_custom_rules import install
+        return install(tag_sets,operations,mixed=True)
     for operation in operations:
         function = conditional_remove if operation['operation'] == 'conditional_remove' else remove_redundant
         tag_sets = function(tag_sets, operation)

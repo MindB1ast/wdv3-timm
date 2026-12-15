@@ -1,9 +1,11 @@
 """Storage acceptance in fresh processes, including fencing after owner death."""
 import base64
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -44,6 +46,38 @@ class StoreTests(unittest.TestCase):
         metadata.write_text(json.dumps(data))
         with self.assertRaises(StoreError):
             ArtifactStore(self.root)
+
+    def test_future_version_does_not_repair_partial_schema(self):
+        marker = self.store.root / 'store.json'
+        def state(db):
+            return (db.execute('SELECT * FROM sqlite_schema ORDER BY name').fetchall(),
+                    db.execute('SELECT * FROM metadata').fetchall(), marker.read_bytes(),
+                    marker.stat().st_mtime_ns)
+
+        with closing(sqlite3.connect(self.store.db, isolation_level=None)) as db:
+            db.execute('DROP TABLE artifacts')
+            db.execute('DROP TABLE claims')
+            db.execute("UPDATE metadata SET value=? WHERE name='store'",
+                       (json.dumps(dict(schema_version=99, store_id=self.store.store_id)),))
+            before = state(db)
+            with self.assertRaisesRegex(StoreError, 'schema_version'):
+                ArtifactStore(self.root)
+            self.assertEqual(state(db), before)
+
+    def test_ddl_failure_rolls_back_and_legacy_store_reopens(self):
+        ref = self.publish()
+        with closing(sqlite3.connect(self.store.db, isolation_level=None)) as db:
+            db.execute('DROP TABLE claims')
+            db.execute('DROP TABLE operations')
+            db.execute('CREATE INDEX operations ON artifacts(stage)')
+            before = db.execute('SELECT * FROM sqlite_schema').fetchall()
+            with self.assertRaises(sqlite3.OperationalError):
+                ArtifactStore(self.root)
+            self.assertEqual(db.execute('SELECT * FROM sqlite_schema').fetchall(), before)
+            db.execute('DROP INDEX operations')
+        reopened = ArtifactStore(self.root)
+        self.assertEqual(reopened.store_id, self.store.store_id)
+        self.assertEqual(reopened.lookup(self.key)['artifact_id'], ref)
 
     def test_roundtrip_in_other_process_and_corruption(self):
         ref = self.publish()

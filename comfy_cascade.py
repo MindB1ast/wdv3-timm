@@ -2,7 +2,6 @@
 from collections import OrderedDict
 from contextlib import ExitStack, nullcontext
 from copy import deepcopy
-from dataclasses import asdict
 import hashlib
 
 import numpy as np
@@ -60,6 +59,8 @@ class DetectorAdapters:
                       config.backend, config.model_id, config.revision])
         if key not in self.sam_workers:
             self.sam_workers[key] = self.sam_stack.enter_context(SamWorker(python, config, **kwargs))
+            if self.options.get('on_load'):
+                self.options['on_load']()
         worker = self.sam_workers[key]
         # The JSONL protocol sends sources with each request; the initialized
         # model stays unchanged while response validation uses this stage's source.
@@ -95,6 +96,8 @@ class DetectorAdapters:
             path = detector_path(config.model_path)
             model = load_yolo_model(str(path), path.parent, allow_download=config.download_missing).to('cpu')
             self.models[key] = model
+            if self.options.get('on_load'):
+                self.options['on_load']()
             self.models[digest([config.model_path, _weights(config.model_path)])] = model
         model = self.models[key]
         device = config.device
@@ -103,6 +106,12 @@ class DetectorAdapters:
             device = 'cuda' if torch.cuda.is_available() else 'cpu'
         output = []
         try:
+            if self.options.get('scheduled'):
+                interrupt()
+                results = model(images, conf=config.confidence, classes=config.classes, device=device, verbose=False)
+                return [[dict(bbox=box.xyxy[0].tolist(), confidence=float(box.conf[0]),
+                              class_id=int(box.cls[0])) for box in result.boxes]
+                        if result.boxes is not None else [] for result in results]
             for image in images:
                 interrupt()
                 results = model(image, conf=config.confidence, classes=config.classes, device=device, verbose=False)
@@ -168,7 +177,7 @@ def collect_cascade(frames, runtime, plan, *, options=None, image_paths=None,
                 rows = detail['detectors'][stage.stage_id] = []
                 config = (DetectorConfig.from_dict(stage.detector) if stage.kind == 'yolo' else
                           DetectorConfig(stage.stage_id, 'sam3', **stage.sam_source['rules']))
-                detail['source_settings'].append(asdict(config))
+                detail['source_settings'].append(config.to_dict())
                 parents = detail['detectors'][stage.parent_stage] if stage.parent_stage else [None]
                 if not parents:
                     detail['cascade']['report'].append(dict(stage=stage.stage_id, status='skipped', reason='no_parents'))
@@ -224,13 +233,19 @@ def collect_cascade(frames, runtime, plan, *, options=None, image_paths=None,
                             if mask is not None:
                                 with Image.fromarray(mask.astype(np.uint8)*255, 'L') as saved:
                                     row['mask_png'] = png(saved)
-                            crop, view = prepare_region_view(image, row, RegionViewConfig(**stage.wd_view), mask)
+                            config = RegionViewConfig(**stage.wd_view)
+                            # Routing and frame-local IDs are not WD preprocessing inputs.
+                            geometry = (dict(image_size=list(image.size), bbox=row['bbox'])
+                                        if config.edge_policy == 'redistribute' else row)
+                            crop, view = prepare_region_view(image, geometry, config, mask)
                             stack.enter_context(crop)
                             row['view'] = view
                             row['general'], row['character'], row['ratings'] = {}, {}, {}
                             if not stage.tag_enabled:
                                 continue
                             key = digest(['cascade-wd-v1', metadata, crop.size, hashlib.sha256(crop.tobytes()).hexdigest()])
+                            if view['transform_version'] == 2:
+                                key = digest([key, view['fingerprint']])
                             keys.append((index, key))
                             if key not in cache:
                                 crops.append(crop)

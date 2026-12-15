@@ -87,7 +87,12 @@ class RegionViewMetadata(TypedDict):
     """Pixel selection before the independent WD transform."""
 
     mode: Literal["mask", "bbox"]
-    padding_unit: Literal["px", "fraction"]
+    padding_unit: Literal["px", "fraction", "percent"]
+    edge_policy: NotRequired[str]
+    target_size: NotRequired[list[int]]
+    window: NotRequired[list[int]]
+    destination_offset: NotRequired[list[int]]
+    fill_px: NotRequired[list[int]]
     padding_value: float
     padding_px: list[int]
     crop_bbox: list[int]

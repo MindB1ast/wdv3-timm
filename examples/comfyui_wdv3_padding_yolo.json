@@ -1,0 +1,485 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        20,
+        20
+      ],
+      "size": [
+        340,
+        340
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "tag_managing1.png",
+        "image"
+      ],
+      "title": "Выберите изображение с человеком"
+    },
+    {
+      "id": 2,
+      "type": "WDV3ModelLoader",
+      "pos": [
+        20,
+        440
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "links": [
+            4
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "model_info",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ModelLoader"
+      },
+      "widgets_values": [
+        "vit",
+        "auto",
+        true,
+        "",
+        ""
+      ],
+      "title": "WD · теги полного кадра и региона"
+    },
+    {
+      "id": 3,
+      "type": "WDV3RegionRules",
+      "pos": [
+        420,
+        20
+      ],
+      "size": [
+        340,
+        1180
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "child_detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "child_sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "child_sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        },
+        {
+          "name": "local_operations",
+          "type": "WDV3_POSTPROCESSING",
+          "link": null
+        },
+        {
+          "name": "aggregate_operations",
+          "type": "WDV3_POSTPROCESSING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "rules",
+          "type": "WDV3_RULES",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3RegionRules"
+      },
+      "widgets_values": [
+        0.35,
+        0.75,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "1boy, 1girl, 1other, 2boys, 2girls, 2others, 3boys, 3girls, 3others, 4boys, 4girls, 4others, 5boys, 5girls, 5others, 6+boys, 6+girls, 6+others, abstract_background, animal_focus, aqua_background, argyle_background, armpit_focus, ass_focus, back_focus, black_background, black_border, blue_background, blue_sky, blurry, blurry_background, blurry_foreground, border, breast_focus, bright_background, brown_background, checkered_background, close-up, colorful_background, cowboy_shot, creature_focus, cross_background, crotch_focus, dark_background, depth_of_field, diagonal-striped_background, dithered_background, dotted_background, drama_layer, ear_focus, eye_focus, feet_out_of_frame, film_grain, flower_focus, food_focus, foot_focus, foot_out_of_frame, footwear_focus, full_body, gradient_background, green_background, grey_background, grid_background, hair_focus, halftone_background, hand_focus, heaven_condition, hip_focus, honeycomb_background, kanji_focus, lace_background, leg_focus, looking_ahead, looking_at_another, looking_at_viewer, looking_away, looking_back, looking_to_the_side, male_focus, marble_background, mecha_focus, meme, monochrome_background, monster_focus, mosaic_background, mouth_focus, multiple_boys, multiple_girls, multiple_others, multiple_views, navel_focus, neck_focus, night, night_sky, object_focus, oekaki, orange_background, other_focus, out_of_frame, parody, patterned_background, pectoral_focus, penis_focus, pink_background, plaid_background, plant_focus, pokemon_focus, polka_dot_background, portrait, pov, pov_hands, purple_background, pussy_focus, rainbow_background, red_background, reflection_focus, simple_background, sky, sky_focus, solo, solo_focus, spiral_background, splatter_background, striped_background, sunburst_background, text_focus, thigh_focus, triangle_background, two-tone_background, upper_body, vehicle_focus, weapon_focus, white_background, white_border",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "separate",
+        true,
+        true,
+        "px",
+        20,
+        "#0000FF"
+      ],
+      "title": "Человек · 20 px · палитра внизу"
+    },
+    {
+      "id": 4,
+      "type": "WDV3YOLODetector",
+      "pos": [
+        830,
+        20
+      ],
+      "size": [
+        340,
+        294
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "rules",
+          "type": "WDV3_RULES",
+          "link": 1
+        },
+        {
+          "name": "previous_detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "links": [
+            2
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3YOLODetector"
+      },
+      "widgets_values": [
+        "person_yolov8m-seg.pt",
+        "person",
+        0.35,
+        "0",
+        "",
+        "auto",
+        true
+      ],
+      "title": "YOLO · исходный bbox"
+    },
+    {
+      "id": 5,
+      "type": "WDV3CollectEvidence",
+      "pos": [
+        1240,
+        20
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 4
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": 2
+        },
+        {
+          "name": "sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "links": [
+            5
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CollectEvidence"
+      },
+      "widgets_values": [],
+      "title": "Исходные оценки WD"
+    },
+    {
+      "id": 6,
+      "type": "WDV3ApplyFilters",
+      "pos": [
+        1240,
+        400
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": 5
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "links": [
+            6
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ApplyFilters"
+      },
+      "widgets_values": [],
+      "title": "Фильтры · remove_from_regions в правилах"
+    },
+    {
+      "id": 7,
+      "type": "WDV3Inspect",
+      "pos": [
+        1650,
+        20
+      ],
+      "size": [
+        620,
+        1080
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 6
+        },
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": null
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "link": null
+        },
+        {
+          "name": "tag_sets",
+          "type": "WDV3_TAG_SETS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "WDV3_REPORT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3Inspect"
+      },
+      "widgets_values": [],
+      "title": "Выберите person #0 → Вход WD"
+    }
+  ],
+  "links": [
+    [
+      1,
+      3,
+      0,
+      4,
+      0,
+      "WDV3_RULES"
+    ],
+    [
+      2,
+      4,
+      0,
+      5,
+      3,
+      "WDV3_DETECTORS"
+    ],
+    [
+      3,
+      1,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      2,
+      0,
+      5,
+      1,
+      "WDV3_MODEL"
+    ],
+    [
+      5,
+      5,
+      0,
+      6,
+      0,
+      "WDV3_EVIDENCE"
+    ],
+    [
+      6,
+      6,
+      0,
+      7,
+      0,
+      "WDV3_RESULTS"
+    ]
+  ],
+  "groups": [
+    {
+      "title": "Пример: bbox 200×100 в 5 px от края → 240×140, 5 слева и 35 справа",
+      "bounding": [
+        390,
+        -45,
+        1920,
+        1280
+      ],
+      "color": "#356381"
+    }
+  ],
+  "config": {},
+  "version": 0.4,
+  "extra": {
+    "ds": {
+      "scale": 0.55,
+      "offset": [
+        40,
+        60
+      ]
+    }
+  },
+  "last_node_id": 7,
+  "last_link_id": 6
+}

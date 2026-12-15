@@ -5,6 +5,13 @@ const definitions=JSON.parse(readFileSync(new URL('./fixtures/connection_nodes.j
 const catalog=buildCatalog(definitions);
 const suggestions=(name,type,direction='input',nodeId='WDV3Tagger')=>suggestConnections({name,type,direction,nodeId},catalog);
 for(const [name,type,first] of [
+    ['coordinate_profiles','WDV3_COORDINATE_PROFILES','WDV3CoordinateSettings'],
+    ['members','WDV3_WD_MEMBERS','WDV3WDMember'],
+    ['schedule','WDV3_MODEL_SCHEDULE','WDV3ModelSchedule'],
+    ['custom_rules','WDV3_TAG_RULES','WDV3CustomTagRule'],
+    ['condition','WDV3_TAG_CONDITION','WDV3TagRuleCondition'],
+    ['save_settings','WDV3_RESULT_SAVE_SETTINGS','WDV3ResultSaveSettings'],
+    ['result_package','WDV3_RESULT_PACKAGE','WDV3Tagger'],
     ['wd_model','WDV3_MODEL','WDV3ModelLoader'],['options','WDV3_OPTIONS','WDV3Options'],
     ['sam_model','WDV3_SAM_MODEL','WDV3SAMLoader'],['sources','WDV3_SAM_SOURCES','WDV3SAMSource'],
     ['detectors','WDV3_DETECTORS','WDV3YOLODetector'],['rules','WDV3_RULES','WDV3RegionRules'],

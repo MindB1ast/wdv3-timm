@@ -166,10 +166,13 @@ class WDDetectorLoader:
         return ((configs, {}),)
 
 
-def tag_regions(image, tagger, configs, models, batch_size):
+def tag_regions(image, tagger, configs, models, batch_size, *, geometry=None):
     """Consume bounded groups of crops; never write intermediate images."""
     output = {}
     for config in configs:
+        if geometry is not None and config.name in geometry:
+            output[config.name] = _tag_boxes(image, tagger, config, geometry[config.name], batch_size)
+            continue
         if config.model_path not in models:
             from .Scripts.model import load_yolo_model
             directory = model_directory("yolo")
@@ -202,24 +205,39 @@ def tag_regions(image, tagger, configs, models, batch_size):
             if bounded[2]<=bounded[0] or bounded[3]<=bounded[1]:
                 raise ValueError('Detector returned an empty bbox')
             boxes.append(bounded)
-        regions = []
-        for start in range(0, len(boxes), batch_size):
-            crops = []
-            try:
-                for bbox in boxes[start:start + batch_size]:
-                    crops.append(image.crop(tuple(bbox)))
-                tagged = tagger.tag_batch(crops, config)
-                for offset, raw in enumerate(tagged):
-                    regions.append({"region_id": start + offset,
-                                    "bbox": boxes[start + offset],
-                                    "class_id": int(objects[start+offset].cls[0]) if getattr(objects[start+offset], 'cls', None) is not None else None,
-                                    "confidence": float(objects[start+offset].conf[0]) if getattr(objects[start+offset], 'conf', None) is not None else None, **raw})
-            finally:
-                for crop in crops:
-                    crop.close()
-        output[config.name] = regions
+        rows = [dict(region_id=i, bbox=bbox,
+                     class_id=int(obj.cls[0]) if getattr(obj, 'cls', None) is not None else None,
+                     confidence=float(obj.conf[0]) if getattr(obj, 'conf', None) is not None else None)
+                for i, (bbox, obj) in enumerate(zip(boxes, objects))]
         if hasattr(models[config.model_path], 'to'): models[config.model_path].to('cpu')
+        if geometry is not None:
+            geometry[config.name] = rows
+        output[config.name] = _tag_boxes(image, tagger, config, rows, batch_size) if tagger else rows
     return output
+
+
+def _tag_boxes(image, tagger, config, rows, batch_size):
+    from contextlib import ExitStack
+    from .Scripts.regions import pixel_box, prepare_region_view
+    from .Scripts.sam_config import wd_config
+    view = wd_config(config.wd_view) if config.wd_view else None
+    regions = []
+    for start in range(0, len(rows), batch_size):
+        with ExitStack() as stack:
+            batch = [dict(row) for row in rows[start:start+batch_size]]
+            crops = []
+            for row in batch:
+                if view:
+                    geometry = dict(image_size=list(image.size), bbox=pixel_box(row['bbox']))
+                    crop, row['view'] = prepare_region_view(image, geometry, view)
+                else:
+                    # Pillow rounds each edge to the nearest pixel, unlike the
+                    # enclosing rectangle used for package previews.
+                    row['crop_bbox'] = [round(v) for v in row['bbox']]
+                    crop = image.crop(tuple(row['bbox']))
+                crops.append(stack.enter_context(crop))
+            regions.extend({**row, **raw} for row, raw in zip(batch, tagger.tag_batch(crops, config), strict=True))
+    return regions
 
 
 class WDTagger:
@@ -236,10 +254,11 @@ class WDTagger:
                           "sources": ("WDV3_SAM_SOURCES", {"display_name": "sam_queries", "tooltip": 'Текстовые запросы SAM и настройки регионов из SAM Text / Region Settings, Combine SAM Queries или Load Pipeline Config. Подключайте вместе с sam_model. Каждый источник сохраняет собственные пороги, режим вырезки и правила.'})}}
 
 
-    RETURN_TYPES = ("STRING", "STRING", "WDV3_SAM_REGIONS")
-    RETURN_NAMES = ("tags", "results_json", "sam_regions")
+    RETURN_TYPES = ("STRING", "STRING", "WDV3_SAM_REGIONS", "WDV3_RESULT_PACKAGE")
+    RETURN_NAMES = ("tags", "results_json", "sam_regions", "result_package")
     OUTPUT_TOOLTIPS = ('Готовый текст тегов: отдельная строка на каждое изображение, с выбранным форматированием. Можно передать в текстовый промпт или tags у Save Result вместе с results_json из той же ветки.', 'Подробный JSON для каждого изображения: теги полного кадра и регионов, оценки и происхождение итоговых тегов. Подключите к Results Viewer или Save Result. Это содержимое JSON, а не путь к файлу.', 'Маски SAM и данные регионов для каждого исходного изображения, со всеми источниками. Подключите к sam_regions у Tag Image / Regions или Results Viewer; передавайте те же изображения в том же порядке. Это не обычный выход MASK.')
-    OUTPUT_IS_LIST = (True, True, False)
+    OUTPUT_TOOLTIPS += ("Изображения, локальные теги и маски для Save Result. Подключите вместе с results_json.",)
+    OUTPUT_IS_LIST = (True, True, False, False)
     OUTPUT_NODE = True
     FUNCTION = "tag"
     CATEGORY = "WDV3"
@@ -249,8 +268,9 @@ class WDTagger:
             remove_tags="", prefix_tags="", suffix_tags="", detectors=None,
             sam_regions=None, options=None, sam_model=None, sources=None, sam_batch_size=1, tag_separator=', '):
         from contextlib import ExitStack
-        from .comfy_processing import tensor_frame, tag_frames, json_result
-        from .comfy_evidence import cached_segment, interrupt
+        from .comfy_processing import tensor_frame
+        from .comfy_evidence import cached_segment, interrupt, collect, apply_filters, outputs
+        from .Scripts.result_package import ResultPackage
         if (images.ndim != 4 or images.shape[-1] not in (3, 4)
                 or any(size < 1 for size in images.shape)):
             raise ValueError("Expected a nonempty IMAGE tensor [batch, height, width, 3 or 4]")
@@ -274,16 +294,15 @@ class WDTagger:
             from .comfy_automatic_cache import cached_evidence,sam_records
             raw=cached_evidence(frames,wd_model,options=settings,detectors=detectors,sam_model=sam_model,sources=sources,sam_regions=sam_regions)
             if raw is not None:
-                from .comfy_evidence import apply_filters,outputs
-                tags,encoded=outputs(apply_filters(raw,settings))
-                records=[json.loads(row) for row in encoded]
                 if sam_regions is None:sam_regions=sam_records(raw,sam_model,sources)
             else:
                 if sources:
                     sam_regions = cached_segment(frames, wd_model, sam_model, sources, settings.get('sam_batch_size', sam_batch_size), low_memory_mode=settings.get('low_memory_mode',True))
-                tags, records = tag_frames(frames, wd_model, detectors=detectors, sam_regions=sam_regions,
-                                           options=settings)
-        return {"ui": {"text": tags}, "result": (tags, [json_result(row) for row in records], sam_regions or [])}
+                raw = collect(frames, wd_model, detectors=detectors, sam_regions=sam_regions, options=settings)
+            results = apply_filters(raw, settings)
+            package = ResultPackage.from_results(results)
+            tags, encoded = outputs(results)
+        return {"ui": {"text": tags}, "result": (tags, encoded, sam_regions or [], package)}
 
 
 NODE_CLASS_MAPPINGS = {

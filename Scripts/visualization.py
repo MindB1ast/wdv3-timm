@@ -265,7 +265,7 @@ def inspect_saved_region(root, image_id: str, source_name: str, region_id: int,
         original = region["view"]
         red, green, blue = original["background_rgb"]
         view = RegionViewConfig(original["mode"], original["padding_unit"], original["padding_value"],
-                                (red, green, blue))
+                                (red, green, blue), original.get("edge_policy", "clip"))
     crop, metadata = saved_region_input(root, image_id, source_name, region_id, view)
     with crop, Image.open(resolve_asset(root, detail["canonical_path"])) as original_frame:
         frame = original_frame.convert("RGB")

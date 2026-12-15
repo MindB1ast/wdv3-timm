@@ -5,11 +5,15 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 import hashlib
 import json
-from typing import Literal
+from typing import Literal, get_args
 
 from .configs import DetectorConfig
 from .sam_config import RegionViewConfig, finite_number, positive_integer
 from .tag_postprocessing import validate_chain
+from .region_rule_defaults import child_route_default
+
+TagRoute = Literal['separate', 'merge_to_parent', 'subtract_from_parent']
+TAG_ROUTES = get_args(TagRoute)
 
 
 @dataclass(frozen=True)
@@ -21,7 +25,7 @@ class CascadeStage:
     sam_model: dict | None = None
     sam_source: dict | None = None
     tag_enabled: bool = True
-    tag_route: Literal['separate', 'merge_to_parent'] = 'separate'
+    tag_route: TagRoute = 'separate'
     wd_view: dict | None = None
     local_operations: tuple = ()
     aggregate_operations: tuple = ()
@@ -78,10 +82,11 @@ def compile_plan(value: dict | CascadePlan) -> CascadePlan:
             raise ValueError('Cascade kind must be yolo or sam')
         if type(row.get('tag_enabled', True)) is not bool:
             raise ValueError('tag_enabled must be boolean')
-        if row.get('tag_route', 'separate') not in ('separate', 'merge_to_parent'):
+        row['tag_route'] = child_route_default(row.get('tag_route'))
+        if row['tag_route'] not in TAG_ROUTES:
             raise ValueError('Invalid tag_route')
-        if parent is None and row.get('tag_route', 'separate') != 'separate':
-            raise ValueError('Root stage requires separate route')
+        if parent is None and row['tag_route'] != 'separate':
+            raise ValueError(f"Root stage {name} requires separate route; {row['tag_route']} needs a parent")
         if kind == 'yolo':
             if not isinstance(row.get('detector'), dict) or row.get('sam_model') or row.get('sam_source'):
                 raise ValueError('YOLO stage needs exactly one detector')
@@ -92,7 +97,7 @@ def compile_plan(value: dict | CascadePlan) -> CascadePlan:
             if ((config.classes is not None and (not isinstance(config.classes, list) or any(type(c) is not int or c < 0 for c in config.classes)))
                     or type(config.download_missing) is not bool or config.device not in ('auto', 'cpu', 'cuda')):
                 raise ValueError('Invalid YOLO classes/device/download_missing')
-            row['detector'] = asdict(config)
+            row['detector'] = config.to_dict()
         else:
             if row.get('detector') or not isinstance(row.get('sam_model'), dict) or not row['sam_model']:
                 raise ValueError('SAM stage needs model settings and one source')
@@ -110,13 +115,21 @@ def compile_plan(value: dict | CascadePlan) -> CascadePlan:
             DetectorConfig(name, 'sam3', **source['rules'])
             RegionViewConfig(mode=source['view_mode'], padding_value=source['padding_px'])
         view = row.get('wd_view')
+        settings = config.wd_view if kind == 'yolo' else source['rules'].get('wd_view')
+        if settings is not None:
+            from .sam_config import wd_config
+            view = asdict(wd_config(settings, 'bbox' if kind == 'yolo' else source['view_mode']))
         if view is None:
             source = row.get('sam_source') or {}
             view = dict(mode=source.get('view_mode', 'bbox'), padding_value=source.get('padding_px', 0))
         row['wd_view'] = asdict(RegionViewConfig(**view))
+        if row['wd_view']['edge_policy'] == 'clip':
+            del row['wd_view']['edge_policy']
         row['wd_view']['background_rgb'] = list(row['wd_view']['background_rgb'])
         for field in ('local_operations', 'aggregate_operations'):
             row[field] = tuple(validate_chain(list(row.get(field, []))))
+            if any(op['operation']=='custom_rule' for op in row[field]):
+                raise ValueError(f'{field}: connect Custom Tag Rule to custom_rules')
         row.setdefault('parent_stage', None)
         stages[name] = CascadeStage(**row)
     for stage in stages.values():

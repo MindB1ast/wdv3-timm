@@ -1,5 +1,32 @@
 # WDV3 для ComfyUI
 
+## Тестовые графы в Workflows
+
+В боковой панели **Workflows → WDV3 Tests** откройте `01 Child Tag Subtraction`
+для сравнения трёх режимов или `02 Result Files` для проверки сохранения.
+Для [проверки отступов WD](region-padding.md) откройте `03 YOLO Padding` или `04 SAM Padding`.
+Для [правил тегов](custom-tag-rules.md) начните с `06 Custom Tag Rules`.
+`07 Basic Rule Copies` сравнивает основные поля с копиями, `08 Tag Rule Preset`
+показывает перенос настроек. Все три примера работают на фиксированных оценках без моделей.
+`09 WD Ensemble` показывает [объединение нескольких моделей WD и управление памятью](wd-ensemble.md).
+`10 Coordinate Settings` показывает [три формата координат и шаблон MOSS](coordinate-settings.md) без моделей.
+`11 Tag Delta Review` открывает [проверку изменений тегов и выпуск эталона](tag-delta-review.md) без моделей.
+Если папка не появилась, обновите список Workflows или страницу редактора.
+
+Публикация из корня проекта в активную установку Comfy Desktop (PowerShell):
+
+```powershell
+$wf = "$env:LOCALAPPDATA\Comfy-Desktop\ComfyUI-Installs\ComfyUI (1)\ComfyUI\user\default\workflows"
+.venv/Scripts/python.exe -B -m audit.publish_workflows --workflows "$wf"
+```
+
+Для одного графа добавьте путь к JSON после `"$wf"`. Для другой установки
+укажите её каталог и при необходимости `--url http://127.0.0.1:8188`.
+Команда сверяет список файлов с работающей ComfyUI, пропускает идентичные
+графы и создаёт отдельную копию при конфликте имён. Модели не запускаются.
+
+[Файловое сохранение](result-files.md): TXT без повторов, JSON, маски, вырезки и нумерованный обзор через **WDV3 Result Save Settings**.
+
 Для тегирования только полного кадра достаточно `images` и `wd_model`;
 `options` подключается при необходимости. YOLO `detectors` необязателен.
 Вход `sources` содержит только SAM-запросы и появляется после подключения
@@ -501,6 +528,26 @@ postprocessing у Load Pipeline Config → Filter Tag Sets. Это описан�
 
 Подробные правила, Python API, JSON цепочки, ограничения текстовой эвристики и
 пример независимого отсечения full: [Постобработка тегов](tag-postprocessing.md).
+## Снимок графа рядом с результатами Tag Folder
+
+Включите `save_workflow` у `WDV3 Tag Folder` и `save_txt` или `save_json`.
+Для запуска из редактора в корне `output_directory` появится один `workflow.json`
+на весь набор подписей, в том числе при `reuse_only`. Его можно открыть в ComfyUI:
+
+```text
+output/wdv3/face_025/workflow.json  # граф для подписей с порогом 0.25
+output/wdv3/face_035/workflow.json  # граф для подписей с порогом 0.35
+```
+
+При API-запуске без метаданных графа вместо него пишется `pipeline-config.json`
+со снимком настроек, который не открывается как workflow. `.wdv3` не меняется.
+Если снимок отличается от уже лежащего в папке, выберите другую папку вывода:
+`overwrite` относится к итоговым TXT/JSON, а не к снимку. Снимок записывается до
+подписей и не подтверждает, что батч завершился.
+
+Граф может содержать локальные пути и приватные значения виджетов. Проверьте
+его перед передачей другим людям. Веса моделей и исходники в снимок не входят.
+
 # Автоматическое переиспользование в прежнем графе
 
 Tag Image / Regions, Collect Evidence и Tag Folder используют постоянное evidence
@@ -520,7 +567,7 @@ child_sam_queries (API child_sources). Rules затем подключаются
 родительскому YOLO Detector / SAM Text / Region Settings. Следующие уровни
 строятся так же, через rules дочерних детекторов.
 
-child_tag_route выбирает separate либо merge_to_parent. Tag Image / Regions,
+child_tag_route выбирает separate, merge_to_parent или [subtract_from_parent на ребёнке](cascaded-regions.md#как-вычесть-лицо-из-человека). Tag Image / Regions,
 Tag Folder и Collect Evidence исполняют вложенность автоматически; в цепочке
 Filter Tag Sets → операции → Merge Tag Sets маршрутизация также автоматическая.
 Отдельные Cascade/Route-ноды и ручные ID не требуются. Настройки независимы,

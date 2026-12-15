@@ -47,7 +47,18 @@ def main():
     assert rules(child_detectors=eyes, child_tag_route='')['children']['tag_route'] == 'separate'
     face = yolo('face', rules(child_detectors=eyes, child_tag_route='merge_to_parent'))
     body = yolo('body', rules(child_detectors=face, child_tag_route='merge_to_parent'))
+    assert 'subtract_from_parent' in ui.WDRegionRules.INPUT_TYPES()['optional']['child_tag_route'][1]['options']
+    subtract = yolo('person', rules(child_detectors=yolo('face', rules(child_tag_route='subtract_from_parent'))))
     with patch.object(ui, 'preset_directory', return_value=work/'presets'):
+        assert 'wd_view' not in rules(padding_value=10)
+        assert ui.WDRegionRules.INPUT_TYPES()['optional']['background_color'][0] == 'COLOR'
+        assert rules(wd_view_enabled=True, background_color='#12ab3480')['wd_view']['background_rgb'] == [18,171,52]
+        padded = yolo('person', rules(wd_view_enabled=True, padding_unit='percent',
+                                      padding_value=10, background_color='#0000FF'))
+        ui.WDSaveConfig.execute('padding', True, detectors=padded)
+        assert ui.WDLoadConfig.execute('Saved: padding').result[1][0][0].wd_view == padded[0][0].wd_view
+        ui.WDSaveConfig.execute('subtract', True, detectors=subtract)
+        assert nested.build_plan(subtract) == nested.build_plan(ui.WDLoadConfig.execute('Saved: subtract').result[1])
         ui.WDSaveConfig.execute('nested', True, detectors=body)
         restored = ui.WDLoadConfig.execute('Saved: nested').result[1]
     assert nested.build_plan(body) == nested.build_plan(restored)
@@ -77,6 +88,18 @@ def main():
             pixels.save(path)
         folder = processing.tag_folder({'root': source, 'paths': [path]}, runtime(), {}, detectors=body)
         assert 'body/face/eyes' in json.loads(folder[1][0])['detectors']
+        direct = PACKAGE.NODE_CLASS_MAPPINGS['WDV3Tagger']().tag(image, wd, detectors=subtract)
+        raw = pipe.WDCollectEvidence.execute(image, wd, detectors=subtract).result[0]
+        filtered = post.WDMergeTagSets.execute(post.WDFilterTagSets.execute(raw).result[0]).result[0]
+        folder = ui.WDTagFolder.execute({'root': source, 'paths': [path]}, runtime(), {},
+                                        False, False, '', False, 1, detectors=subtract)
+        for frame in (json.loads(direct['result'][1][0]), filtered['frames'][0], json.loads(folder.result[1][0])):
+            for person in frame['detectors']['person']:
+                assert 'light_tag' in person['general'] and 'light_tag' not in person['aggregate']['general']
+                event = next(e for e in person['route_history'] if e['tag'] == 'light_tag')
+                child = next(f for f in frame['detectors']['person/face'] if f['parent_region_uid'] == person['region_uid'])
+                assert event['witnesses'][0]['region_uid'] == child['region_uid']
+                assert 'light_tag' in child['aggregate']['general']
     report = reports.make_report(result)
     preview, _, _ = reports.preview_report(report, work/'preview')
     assert preview[0]['detail']['cascade']['routed']
@@ -96,8 +119,6 @@ def main():
         'merge': {'class_type': 'WDV3MergeTagSets', 'inputs': {'tag_sets': ['filter', 0]}},
         'inspect': {'class_type': 'WDV3Inspect', 'inputs': {'results': ['merge', 0]}}}
     assert complete(execution.validate_prompt('nested', prompt, None))[0]
-    from examples.build_comfy_workflows import build
-    build(root)
     for suffix in ('merge', 'separate'):
         graph = json.loads((root/f'examples/comfyui_wdv3_cascade_{suffix}.json').read_text(encoding='utf-8'))
         by_id = {n['id']: n for n in graph['nodes']}
@@ -105,7 +126,7 @@ def main():
         for link_id, src, out, dst, inp, kind in graph['links']:
             assert by_id[src]['outputs'][out]['type'] == kind == by_id[dst]['inputs'][inp]['type']
             assert by_id[dst]['inputs'][inp]['link'] == link_id
-    destination = root/'docs/verification/cascaded-regions'
+    destination = work
     destination.mkdir(parents=True, exist_ok=True)
     summary = dict(interface='Region Tag Rules child stacks', removed_public_stage_nodes=True,
         schema_api=True, preset_roundtrip=True, standard_tagger=True, standard_collect=True, standard_folder=True,

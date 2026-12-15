@@ -2,7 +2,6 @@
 import base64
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
 
@@ -26,6 +25,9 @@ def normalize_inference(config):
         if source.get('kind') not in ('yolo','sam') or not source.get('model'):
             raise StoreError('Each source needs kind yolo/sam and a lazy model specification')
         from .Scripts.sam_config import finite_number,RegionViewConfig
+        if 'wd_view' in source.get('rules', {}):
+            from .Scripts.sam_config import wd_config
+            wd_config(source['rules']['wd_view'])
         finite_number(source.setdefault('confidence',.25 if source['kind']=='yolo' else .5),'confidence',maximum=1)
         RegionViewConfig(mode=source.setdefault('view_mode','bbox'),padding_value=source.setdefault('padding_px',0),
                          padding_unit=source.get('padding_unit','px'),background_rgb=tuple(source.get('background_rgb',[255,255,255])))
@@ -233,9 +235,15 @@ class PersistentCalculator:
                         mask = np.array(asset) != 0
                 view = RegionViewConfig(mode=source.get('view_mode','bbox'),padding_value=source.get('padding_px',0),
                                         padding_unit=source.get('padding_unit','px'),background_rgb=tuple(source.get('background_rgb',[255,255,255])))
-                crop, crop_meta = prepare_region_view(image,dict(image_size=list(image.size),bbox=row['bbox']),view,mask)
-                # Score identity intentionally excludes source/region/geometry: actual crop pixels are sufficient.
-                crop_stage = Stage('wd_crop',dict(pixels=pixel_identity(crop),crop_policy=1), image_id=identity,
+                box = row['bbox']
+                if source.get('rules', {}).get('wd_view'):
+                    from .Scripts.sam_config import wd_config
+                    from .Scripts.regions import pixel_box
+                    view = wd_config(source['rules']['wd_view'], source['view_mode'])
+                    box = pixel_box(box)
+                crop, crop_meta = prepare_region_view(image,dict(image_size=list(image.size),bbox=box),view,mask)
+                policy = crop_meta['fingerprint'] if view.edge_policy == 'redistribute' else 1
+                crop_stage = Stage('wd_crop',dict(pixels=pixel_identity(crop),crop_policy=policy), image_id=identity,
                                    model=self.inference['wd'])
                 previous = self.crops.pop(crop_stage.key,None)
                 if previous is not None:
@@ -293,7 +301,7 @@ class PersistentCalculator:
             else:
                 sam_geometry.append(dict({k:v for k,v in source.items() if k not in ('rules','model','kind')},
                                          model_identity=model_identity(source['model'])))
-            settings.append(asdict(config))
+            settings.append(config.to_dict())
             rows=[]
             for i,row,view,key in metadata[source['name']][1]:
                 scores = self.store.load(self.store.lookup(key)['artifact_id'])['payload']

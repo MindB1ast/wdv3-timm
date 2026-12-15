@@ -21,7 +21,10 @@ def _result_destination(directory, filename):
 
 
 def save_result(results_json, directory, filename, *, result_index=0, tags=None,
-                save_txt=True, save_json=True, overwrite=False):
+                save_txt=True, save_json=True, overwrite=False, save_settings=None, report=None,
+                result_package=None):
+    from .Scripts import result_files
+    settings = result_files.save_settings(save_settings, overwrite=overwrite, txt=save_txt, json=save_json)
     if not save_txt and not save_json:
         raise ValueError("Enable save_txt or save_json")
     needs_json = save_json or (save_txt and tags is None)
@@ -32,7 +35,7 @@ def save_result(results_json, directory, filename, *, result_index=0, tags=None,
         raise ValueError(f"result_index {result_index} is outside the available results")
     if save_txt and save_json and tags is not None and len(tags) != len(results_json):
         raise ValueError("tags and results_json must contain the same number of results")
-    root, filename = _result_destination(directory, filename)
+    root, filename = _result_destination(settings["directory_override"] or directory, filename)
     detail = None
     if needs_json:
         detail = json.loads(results_json[result_index])
@@ -45,20 +48,20 @@ def save_result(results_json, directory, filename, *, result_index=0, tags=None,
         if tags is None and 'options' in detail.get('settings', {}):
             from .comfy_evidence import formatted_text
             text = formatted_text(detail)
-    payloads = {}
-    if save_txt:
-        payloads["txt"] = text
-    if save_json:
-        payloads["json"] = json.dumps(detail, ensure_ascii=False, indent=2, allow_nan=False)
-    paths = {kind: root / f"{filename}.{kind}" for kind in payloads}
-    # Check all destinations before creating either file.
-    for path in paths.values():
-        if path.exists() and not overwrite:
-            raise FileExistsError(f"Output already exists: {path}. Change filename or enable overwrite.")
-    root.mkdir(parents=True, exist_ok=True)
-    for kind, path in paths.items():
-        with path.open("w" if overwrite else "x", encoding="utf-8") as stream:
-            stream.write(payloads[kind])
+    encoded = json.dumps(detail, ensure_ascii=False, indent=2, allow_nan=False) if save_json else None
+    plans = result_files.plan_files(root, filename, settings, txt=save_txt, json=save_json)
+    if settings["save_package"] and result_package is not None:
+        images = result_package.data()["images"]
+        if len(images) != len(selected):
+            raise ValueError("result_package and selected results must have the same length")
+        if detail is not None:
+            origin = images[result_index]["image_source"]
+            if any(detail.get(key) is not None and detail[key] != origin[field]
+                   for key, field in (("image_id", "original_id"), ("image_path", "path"))):
+                raise ValueError("result_package and results_json refer to different images")
+    result_files.write_files(plans, text, encoded, report, package=result_package,
+                             index=result_index, settings=settings)
+    paths = {kind: plan.path for kind, plan in plans.items()}
     return str(paths.get("txt", "")), str(paths.get("json", ""))
 
 
@@ -79,7 +82,7 @@ def compact_region_result(detail, *, include_full=True, include_scores=False,
                           include_ratings=False, include_caption=False,
                           include_aggregate=False, include_history=False,
                           include_regions=True, include_general=True, include_character=True,
-                          depth_mode="all", depth_level=0, collect_mask=None):
+                          depth_mode="all", depth_level=0, collect_mask=None, coordinate_profiles=None):
     if not isinstance(detail, dict) or not isinstance(detail.get('full_image'), dict) or not isinstance(detail.get('detectors'), dict):
         raise ValueError('Connect results_json containing full_image and detectors')
     if depth_mode not in ('all', 'exact', 'up_to'):
@@ -116,6 +119,10 @@ def compact_region_result(detail, *, include_full=True, include_scores=False,
             if not includes_depth(depth):
                 continue
             entry = {'source': source, 'region_id': region['region_id'], 'bbox': region['bbox'], 'depth': depth}
+            if coordinate_profiles is not None:
+                crop = (region.get('view') or {}).get('crop_bbox', region.get('crop_bbox'))
+                if crop is not None:
+                    entry['crop_bbox'] = crop
             for key in ('region_uid', 'parent_region_uid', 'stage_id'):
                 if key in region:
                     entry[key] = region[key]
@@ -130,12 +137,17 @@ def compact_region_result(detail, *, include_full=True, include_scores=False,
                 collect_mask(entry, region['mask_png'])
             result['regions'].append(entry)
     if include_history:
+        if 'rule_history' in detail:
+            result['rule_history'] = detail['rule_history']
         if 'decisions' in detail:
             result['decisions'] = detail['decisions']
         if include_full:
             for key in ('decisions', 'postprocessing_history'):
                 if key in detail['full_image']:
                     result['full'][key] = detail['full_image'][key]
+    if coordinate_profiles is not None:
+        from .Scripts.coordinate_export import annotate
+        annotate(result, coordinate_profiles, all_rows=(r for rows in detail['detectors'].values() for r in rows))
     return result
 
 
@@ -243,7 +255,8 @@ def save_region_results(results_json, directory, filename, *, result_index=0, wr
 
         images.append(compact_region_result(detail, collect_mask=collect_mask if include_masks else None, **options))
     assets.link()
-    payload = json.dumps(dict(schema_version=1, images=images), ensure_ascii=False,
+    version = 2 if options.get('coordinate_profiles') is not None else 1
+    payload = json.dumps(dict(schema_version=version, images=images), ensure_ascii=False,
                           indent=2, allow_nan=False)
     root.mkdir(parents=True, exist_ok=True)
     assets.publish(root)

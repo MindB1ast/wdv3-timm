@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 import json
 import math
+import re
 from pathlib import Path
 import sys
 from typing import Literal
@@ -29,19 +30,43 @@ def positive_integer(value, name: str) -> int:
 @dataclass(frozen=True)
 class RegionViewConfig:
     mode: Literal["mask", "bbox"] = "bbox"
-    padding_unit: Literal["px", "fraction"] = "px"
+    padding_unit: Literal["px", "fraction", "percent"] = "px"
     padding_value: float = 0.0
     background_rgb: tuple[int, int, int] = (255, 255, 255)
+    edge_policy: Literal["clip", "redistribute"] = "clip"
 
     def __post_init__(self):
-        if self.mode not in ("mask", "bbox") or self.padding_unit not in ("px", "fraction"):
+        if self.edge_policy not in ("clip", "redistribute"):
+            raise ValueError("Invalid edge_policy")
+        units = ("px", "fraction") if self.edge_policy == "clip" else ("px", "percent")
+        if self.mode not in ("mask", "bbox") or self.padding_unit not in units:
             raise ValueError("view: invalid mode or padding unit")
         finite_number(self.padding_value, "padding.value")
-        if len(self.background_rgb) != 3 or any(
+        if not isinstance(self.background_rgb, (list, tuple)) or len(self.background_rgb) != 3 or any(
             isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255
             for c in self.background_rgb
         ):
             raise ValueError("background_rgb: expected three integers in 0..255")
+        object.__setattr__(self, "background_rgb", tuple(self.background_rgb))
+
+
+def wd_settings(unit, value, color):
+    if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', color):
+        raise ValueError('background_color: ожидается #RRGGBB или #RRGGBBAA')
+    settings = dict(schema_version=1, edge_policy='redistribute', padding_unit=unit,
+                    padding_value=finite_number(value, 'padding_value'),
+                    background_rgb=list(bytes.fromhex(color[1:7])))
+    wd_config(settings)
+    return settings
+
+
+def wd_config(settings, mode='bbox'):
+    if (not isinstance(settings, dict) or set(settings) != {
+            'schema_version', 'edge_policy', 'padding_unit', 'padding_value', 'background_rgb'}
+            or type(settings['schema_version']) is not int or settings['schema_version'] != 1
+            or settings['edge_policy'] != 'redistribute'):
+        raise ValueError('Invalid wd_view configuration')
+    return RegionViewConfig(mode=mode, **{k: v for k, v in settings.items() if k != 'schema_version'})
 
 
 @dataclass(frozen=True)

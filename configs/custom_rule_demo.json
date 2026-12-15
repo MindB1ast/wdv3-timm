@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "options": {},
+  "postprocessing": [
+    {"schema_version":1,"operation":"custom_rule","id":"face-copy","phase":"aggregate",
+     "anchors":{"relation":"regions","sources":["face"]},
+     "source":{"relation":"self","reading_set":"own"},"target":{"relation":"parent"},
+     "tags":{"category":"general","mode":"selected","regex":[".*_eyes"]},"action":"copy"}
+  ]
+}

@@ -1,6 +1,6 @@
 """Explicit bottom-up routing. Raw evidence and origin policy remain separate."""
 from copy import deepcopy
-from dataclasses import asdict
+from collections import defaultdict
 
 from .Scripts.cascade import compile_plan, combine_plans
 from .Scripts.cascade_geometry import validate_tree
@@ -31,6 +31,48 @@ def apply_local_operations(tag_sets):
     return Bundle.pack('tag_sets', data)
 
 
+def _subtract(row, removals):
+    """Resolve all sibling contributions before the parent's aggregate operations."""
+    aggregate = row['aggregate']
+    changed = False
+    for (category, tag), witnesses in sorted(removals.items()):
+        if tag not in aggregate[category]:
+            continue
+        score = aggregate[category].pop(tag)
+        candidates = aggregate['origin_candidates'][category].pop(tag, [])
+        if tag not in aggregate['general'] and tag not in aggregate['character']:
+            aggregate.get('provenance', {}).pop(tag, None)
+        aggregate['decisions'][category][tag] = dict(
+            score=score, status='rejected', reason='subtract_from_parent')
+        row['route_history'].append(dict(
+            receiver=row['region_uid'], reason='subtract_from_parent', status='removed',
+            category=category, tag=tag, score=score, before=score, after=None,
+            removed_candidates=candidates, witnesses=witnesses))
+        changed = True
+    if changed:
+        format_result(aggregate)
+
+
+def _levels(frame, by_uid, pending):
+    from .comfy_custom_rules import run
+    levels = defaultdict(list)
+    for uid,row in sorted(by_uid.items()):
+        levels[row['depth']].append(row)
+    if frame.get('rule_plan'):
+        levels[0]
+    for depth in sorted(levels,reverse=True):
+        for row in levels[depth]:
+            for category,items in row.pop('_rule_removals',{}).items():
+                for tag,rid in items.items():
+                    if tag in row['aggregate'][category]:
+                        pending[row['region_uid']][category,tag].append(dict(source=rid,
+                            region_uid=row['region_uid'],score=row['aggregate'][category][tag]))
+            if row['region_uid'] in pending:
+                _subtract(row,pending.pop(row['region_uid']))
+        run(frame,'aggregate',depth)
+        yield from levels[depth]
+
+
 def route_cascade_tags(tag_sets, plan=None):
     if tag_sets.kind != 'tag_sets':
         raise ValueError('Route Cascade Tags needs tag_sets')
@@ -39,6 +81,9 @@ def route_cascade_tags(tag_sets, plan=None):
         if not frame.get('cascade'):
             raise ValueError('Route Cascade Tags requires hierarchical evidence')
         validate_tree(frame)
+        if frame.get('rule_plan'):
+            from .comfy_custom_rules import reset_aggregate
+            reset_aggregate(frame)
         original_plan = compile_plan(frame['cascade']['plan'])
         selected = compile_plan(plan) if plan is not None else original_plan
         before = original_plan.data()
@@ -58,14 +103,22 @@ def route_cascade_tags(tag_sets, plan=None):
             row.pop('aggregate', None)
             row.pop('route_history', None)
             row['tag_route'] = stages[row['stage_id']].tag_route
-            aggregate = deepcopy(row)
+            if frame.get('rule_plan'):
+                from .comfy_custom_rules import aggregate_copy
+                aggregate = aggregate_copy(row)
+                aggregate.update(region_id=row['region_id'],region_uid=row['region_uid'])
+            else:
+                aggregate = deepcopy(row)
             aggregate['origin_candidates'] = {category: {tag: [dict(score=score,
                 origin_source=row['stage_id'], origin_region_uid=row['region_uid'],
                 path=[row['region_uid']], provenance=deepcopy(row.get('provenance', {}).get(tag)))]
                 for tag, score in row[category].items()} for category in ('general', 'character')}
             row['aggregate'] = aggregate
+            for category,groups in row.get('origin_candidates',{}).items():
+                aggregate['origin_candidates'][category].update(deepcopy(groups))
             row['route_history'] = []
-        for row in sorted(by_uid.values(), key=lambda r: (-r['depth'], r['region_uid'])):
+        pending = defaultdict(lambda: defaultdict(list))
+        for row in _levels(frame,by_uid,pending):
             name = row['stage_id']
             aggregate = _operate(row['aggregate'], stages[name].aggregate_operations, name, frame)
             for category in ('general', 'character'):
@@ -74,6 +127,13 @@ def route_cascade_tags(tag_sets, plan=None):
             row['aggregate'] = aggregate
             parent_uid = row['parent_region_uid']
             if not parent_uid or row['tag_route'] == 'separate':
+                continue
+            if row['tag_route'] == 'subtract_from_parent':
+                for category in ('general', 'character'):
+                    for tag, score in aggregate[category].items():
+                        pending[parent_uid][category, tag].append(dict(
+                            source=name, region_uid=row['region_uid'], score=score,
+                            path=[row['region_uid'], parent_uid]))
                 continue
             parent = by_uid[parent_uid]
             parent_rule = rules[parent['stage_id']]
@@ -99,6 +159,8 @@ def route_cascade_tags(tag_sets, plan=None):
                         target['decisions'][category][tag] = dict(score=group[0]['score'], status='accepted', reason='received_from_child')
             format_result(target)
         frame['cascade'].update(plan=selected.data(), routed=True)
+        if frame.get('rule_plan'):
+            frame['pending_rules'] = [r['id'] for r in frame['rule_plan'] if r['phase']=='caption']
     return Bundle.pack('tag_sets', data)
 
 
@@ -118,7 +180,7 @@ def merge_cascade_tag_sets(tag_sets):
             for name, rows in frame['detectors'].items()}
         for rows in frame['detectors'].values():
             for row in rows:
-                if row['parent_region_uid'] and row['tag_route'] != 'separate':
+                if row['parent_region_uid'] and row['tag_route'] == 'merge_to_parent':
                     continue
                 aggregate = row['aggregate']
                 for category in ('general', 'character'):

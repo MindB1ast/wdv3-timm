@@ -119,6 +119,8 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
         # input_types opts out of Comfy's default linked-type check; preserve it explicitly.
         for name, actual in received.items():
             spec = _input_spec(schema, name)
+            if node_id == 'WDV3RegionRules' and name == 'background_color' and actual == 'STRING':
+                continue  # Older graphs could link a HEX string.
             if spec is None or not _compatible(actual, spec[0]):
                 raise ValueError(f'{name}: несовместимый тип {actual!r}')
         # **kwargs opts out of native bounds/choices checks, so validate those too.
@@ -126,6 +128,13 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
             spec = _input_spec(schema, name)
             if spec is not None:
                 _validate_scalar(name, value, spec)
+        if node_id == 'WDV3CompareTags' and not roots and 'mode' in known:
+            from .comfy_review_nodes import check_inputs
+            check_inputs(**known)
+        if node_id == 'WDV3ReleaseReference':
+            for name in ('comparison_file','feedback_file'):
+                if name in known and not Path(known[name]).is_file():
+                    raise ValueError(f'Не найден файл {name}')
         if node_id=='WDV3Options' and known.get('cache_dataset_root','').strip():
             if not Path(known['cache_dataset_root']).expanduser().is_dir():
                 raise ValueError('Папка датасета для кэша не существует: cache_dataset_root.')
@@ -160,7 +169,26 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
                 raise ValueError('Enable save_txt or save_json')
             if (js is True or (txt is True and 'tags' not in roots)) and 'results_json' not in roots:
                 raise ValueError('Connect results_json to save JSON or TXT without tags')
-        if node_id == 'WDV3SaveConfig' and not roots & {'options', 'detectors', 'sources', 'sam_model', 'postprocessing','calculation_store','inference','caption_read','caption_edit','caption_export'}:
+        if node_id == 'WDV3CoordinateSettings' and not roots - {'previous_profiles'}:
+            from .comfy_coordinate_nodes import build_profiles
+            build_profiles(**known)
+        if node_id == 'WDV3ResultSaveSettings':
+            from .Scripts.result_files import save_settings
+            save_settings(known)
+        if node_id in ('WDV3SaveResult', 'WDV3TagFolder') and 'save_settings' in known:
+            from .Scripts.result_files import save_settings
+            save_settings(known['save_settings'], overwrite=known.get('overwrite', False),
+                          txt=known.get('save_txt', True), json=known.get('save_json', True))
+        if node_id == 'WDV3WDMember':
+            if 'member_id' in known and not known['member_id'].strip():
+                raise ValueError('member_id: укажите ID участника')
+            if known.get('scope')=='full' and known.get('sources','').strip():
+                raise ValueError('sources: full не использует регионы')
+        if node_id == 'WDV3WDEnsemble':
+            for cat in ('general','character','ratings'):
+                if known.get(cat)=='selected' and not known.get(cat+'_member','A').strip():
+                    raise ValueError(f'{cat}_member: укажите ID участника')
+        if node_id == 'WDV3SaveConfig' and not roots & {'options', 'detectors', 'sources', 'sam_model', 'postprocessing','calculation_store','inference','caption_read','caption_edit','caption_export','save_settings','wd_model'}:
             raise ValueError('Save Pipeline Config: подключите хотя бы один набор настроек.')
         if node_id in ('WDV3CombineDetectors', 'WDV3CombineSAMSources') and not connected:
             raise ValueError('Combine: подключите хотя бы один источник.')
@@ -195,6 +223,9 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
             validate_config({'schema_version': 1, 'options': options})
         if node_id == 'WDV3RegionRules':
             from .Scripts.tag_utils import TagMatcher, parse_additions
+            from .Scripts.sam_config import wd_settings
+            wd_settings(known.get('padding_unit', 'px'), known.get('padding_value', 0),
+                        known.get('background_color', '#FFFFFF'))
             for name, value in known.items():
                 if name.endswith('_regex'):
                     TagMatcher(patterns=value, field=name)
@@ -209,6 +240,14 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
             ids = [int(text.strip()) for text in known['classes'].split(',') if text.strip()]
             if any(value < 0 for value in ids):
                 raise ValueError('classes: ID классов должны быть неотрицательными целыми числами.')
+        if node_id == 'WDV3CustomTagRule':
+            from .comfy_rule_nodes import make_rule
+            if not roots - {'condition','previous_rules'}:
+                make_rule(**known)
+        if node_id == 'WDV3TagRuleCondition':
+            test = known.get('test')
+            if test in ('all','any','not') and ('left' not in roots or test!='not' and 'right' not in roots):
+                raise ValueError('condition: подключите входы логической операции')
         if node_id == 'WDV3RemoveRedundantTags':
             from .Scripts.tag_postprocessing import operation_from_fields
             operation_from_fields(**{name: value for name, value in known.items() if name != 'tag_sets'})

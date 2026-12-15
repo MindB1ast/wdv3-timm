@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WDV3 · Проверка тегов</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:1650px;background:#11171f;color:#e5edf6;font:15px/1.5 system-ui}
+header,nav,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:23px;margin:0}
+nav{margin:16px 0}button,input,select,.file{font:inherit;color:inherit;background:#253241;border:1px solid #415168;padding:7px 10px;border-radius:7px;max-width:100%}
+button,select,.file,summary{cursor:pointer}button:hover,.file:hover{background:#374a60}button[aria-pressed=true],#save{background:#99ead5;color:#0f302c}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(345px,100%),1fr));gap:16px;align-items:start}
+article{padding:14px;background:#1a2532;border:1px solid #324154;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+img{width:100%;height:265px;object-fit:contain;background:#0b1016;border-radius:7px}details img{width:90px;height:90px}
+h2{font-size:19px;margin:6px 0}small,#stats,summary{color:#acc0d6}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.actions{margin:10px 0}.positive{color:#96ebcc}.negative{color:#ffb5a8}#message{color:#ffdb97}#counts{margin:10px 0;color:#9be7d4}
+</style>
+<header><h1>WDV3 · Проверка тегов</h1><div class="actions">
+<button id="save">Скачать решения</button><label class="file">Загрузить решения<input id="load" type="file" accept=".json" hidden></label>
+</div></header>
+<div id="stats"></div><div id="breakdown"></div><div id="message" role="status"></div>
+<nav>
+<select id="mode" aria-label="Очередь"><option value="delta">Изменения</option><option value="pending">Непроверенные</option><option value="later">Отложенные</option><option value="conflict">Расхождения с эталоном</option><option value="all">Все пары</option></select>
+<select id="tag" aria-label="Тег"></select><select id="category" aria-label="Категория"></select>
+<select id="status" aria-label="Статус"></select><select id="frame" aria-label="Кадр"></select>
+<button id="add">+ Добавить тег кадру</button>
+</nav>
+<details><summary>Источник, модель, правило и диагностика</summary><nav>
+<input id="source" placeholder="Источник / детектор"><input id="model" placeholder="Модель / участник"><input id="rule" placeholder="Правило / причина">
+<label><input id="unknown" type="checkbox"> Вне словаря WD (по данным отчёта)</label></nav><pre id="issues"></pre></details>
+<div id="counts"></div><main></main><button id="more">Показать ещё</button>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+const $=id=>document.getElementById(id), d=JSON.parse($('data').textContent)
+const statusNames={unchecked:'Не проверен',restored:'Восстановлен',lost:'Потерян',error:'Новая ошибка',fixed:'Исправлен',correct:'Верно',missing:'Пропущен',forbidden:'Запрещён'}
+const actions={positive:'Должен быть',negative:'Не должен',later:'Отложить'}
+const names=new Map(Object.entries(d.frames).map(([name,f])=>[f.key,name]))
+const key=(id,tag)=>JSON.stringify([id,tag])
+const latest=new Map(d.events.map(e=>[key(e.key,e.tag),e]))
+const initial=new Map(latest), originalRows=d.rows.slice()
+let events=[], limit=48, dirty=false
+function node(parent,type,text){
+  const el=document.createElement(type)
+  if(text!==undefined)el.textContent=text
+  parent.append(el)
+  return el
+}
+function options(id,title,items){
+  const el=$(id), old=el.value
+  el.replaceChildren(new Option(title,''))
+  for(const [value,label] of items)el.add(new Option(label,value))
+  el.value=old
+  if(el.selectedIndex<0)el.selectedIndex=0
+}
+function list(id,title,items){options(id,title,[...new Set(items)].sort().map(v=>[v,v]))}
+list('frame','Все кадры',names.values())
+list('category','Все категории',Object.values(d.frames).map(f=>f.category))
+options('status','Все статусы',Object.entries(statusNames))
+if(!Object.values(d.frames).some(f=>f.before))$('mode').value='conflict'
+$('stats').textContent=`Сопоставлено: ${d.summary.images} · Изменились: ${d.summary.changed} · Пар: ${d.summary.pairs} · Без пары: ${d.unmatched.length} · TXT без кадра: ${d.orphans.length}`
+$('breakdown').textContent=Object.entries(d.summary.counts).map(([k,n])=>`${statusNames[k]}: ${n}`).join(' · ')
+$('issues').textContent=[...d.unmatched,...d.orphans].join('\n')||'Нет несопоставленных файлов'
+const entry=r=>latest.get(key(d.frames[r.name].key,r.tag))
+function traces(side,tag){
+  return side.sources.filter(s=>Object.hasOwn(s.trace,tag)).map(s=>({...s,trace:s.trace[tag]}))
+}
+function matches(r){
+  const f=d.frames[r.name], action=entry(r)?.decision
+  if(($('frame').value&&r.name!==$('frame').value)||($('category').value&&f.category!==$('category').value)
+     ||($('status').value&&r.status!==$('status').value))return false
+  switch($('mode').value){
+    case 'delta': if(!['added','removed'].includes(r.delta))return false;break
+    case 'pending': if(r.expected!=='unknown'||(action&&action!=='later'))return false;break
+    case 'later': if(action!=='later')return false;break
+    case 'conflict': if(!['missing','lost','error','forbidden'].includes(r.status)&&!(r.expected==='unknown'&&r.new))return false;break
+  }
+  const [src,model,rule]=['source','model','rule'].map(id=>$(id).value.toLowerCase().trim())
+  if(!src&&!model&&!rule&&!$('unknown').checked)return true
+  return [f.before,f.after].some(side=>{
+    if(!side||($('unknown').checked&&!side.unknown.includes(r.tag)))return false
+    const t=traces(side,r.tag), detail=JSON.stringify(t).toLowerCase()
+    return (!src||t.some(s=>s.source.toLowerCase().includes(src)))&&detail.includes(rule)
+      &&(JSON.stringify(side.model).toLowerCase().includes(model)||detail.includes('member_scores.'+model))
+  })
+}
+function record(name,tag,decision){
+  const id=d.frames[name].key, pair=key(id,tag)
+  const e={id:crypto.randomUUID(),key:id,tag,decision,time:new Date().toISOString(),previous:latest.get(pair)?.id??null}
+  events.push(e);latest.set(pair,e);dirty=true
+  $('message').textContent='Есть несохранённые решения. Скачайте feedback.json перед выходом.'
+  draw()
+}
+function card(r){
+  const f=d.frames[r.name], el=node(document.querySelector('main'),'article')
+  const link=node(el,'a');link.href=f.key+'.jpg';link.target='_blank'
+  const img=node(link,'img');img.loading='lazy';img.src=f.key+'-small.jpg';img.alt=r.name
+  node(el,'small',r.name)
+  node(el,'h2',({added:'+ ',removed:'− '}[r.delta]||'')+r.tag)
+  const presence=v=>v?'есть':'нет'
+  node(el,'div',`${r.old===null?'':presence(r.old)+' → '}${presence(r.new)} · ${statusNames[r.status]}`)
+  const buttons=node(el,'div');buttons.className='actions'
+  for(const [action,label] of Object.entries(actions)){
+    const b=node(buttons,'button',label);b.className=action
+    b.setAttribute('aria-pressed',String(entry(r)?.decision===action))
+    b.onclick=()=>record(r.name,r.tag,action)
+  }
+  const details=node(el,'details');node(details,'summary','Модели, вырезки и решения')
+  for(const [title,side] of [['До',f.before],['После',f.after]]){
+    if(!side)continue
+    node(details,'h3',`${title} · ${side.variant||''}`)
+    node(details,'pre',Object.keys(side.model).length?JSON.stringify(side.model):'Модель не указана')
+    const t=traces(side,r.tag)
+    if(!t.length)node(details,'small','Нет сохранённых оценок и причин для тега')
+    for(const s of t){
+      node(details,'div',s.source)
+      if(s.crop)node(details,'img').src=s.crop
+      node(details,'pre',JSON.stringify(s.trace,null,2))
+    }
+  }
+}
+function draw(){
+  const rows=d.rows.filter(matches), totals=new Map()
+  for(const r of rows)totals.set(r.tag,(totals.get(r.tag)||0)+1)
+  if($('tag').value&&!totals.has($('tag').value))totals.set($('tag').value,0)
+  options('tag','Все теги',[...totals].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([tag,n])=>[tag,`${tag} · ${n}`]))
+  const filtered=rows.filter(r=>!$('tag').value||$('tag').value===r.tag)
+  $('counts').textContent=`Кадров: ${new Set(filtered.map(r=>r.name)).size} · Пар: ${filtered.length} · Решено вручную: ${filtered.filter(r=>entry(r)&&entry(r).decision!=='later').length} · Отложено: ${filtered.filter(r=>entry(r)?.decision==='later').length}`
+  document.querySelector('main').replaceChildren()
+  filtered.slice(0,limit).forEach(card)
+  $('more').hidden=filtered.length<=limit
+}
+document.querySelectorAll('nav select,nav input').forEach(el=>el.oninput=()=>{
+  if(el.id==='mode'&&el.value==='later'){
+    for(const id of ['tag','category','status','frame','source','model','rule'])$(id).value=''
+    $('unknown').checked=false
+  }
+  limit=48;draw()
+})
+$('more').onclick=()=>{limit+=48;draw()}
+function addRow(name,tag){
+  if(!d.rows.some(r=>r.name===name&&r.tag===tag))
+    d.rows.push({name,tag,old:d.frames[name].before?false:null,new:false,expected:'unknown',delta:'same',status:'unchecked'})
+}
+$('add').onclick=()=>{
+  const name=$('frame').value
+  if(!name){$('message').textContent='Сначала выберите кадр';return}
+  const tag=prompt('Какой тег должен быть на кадре?')?.trim().replaceAll(' ','_')
+  if(!tag||/[,\r\n]/.test(tag))return
+  addRow(name,tag);$('mode').value='all';$('status').value='';$('category').value=''
+  record(name,tag,'positive');$('tag').value=tag;draw()
+}
+$('save').onclick=()=>{
+  const file={schema:1,base:d.base,comparison:d.comparison,events}
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}))
+  a.download='feedback.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  dirty=false;$('message').textContent=`Передано на скачивание: ${events.length} событий`
+}
+$('load').onchange=async e=>{
+  try{
+    if(dirty)throw Error('Сначала скачайте текущие решения')
+    const file=JSON.parse(await e.target.files[0].text())
+    if(file.base!==d.base||file.comparison!==d.comparison||file.schema!==1||!Array.isArray(file.events))throw Error('Другой отчёт')
+    const next=new Map(initial), ids=new Set(d.events.map(x=>x.id))
+    for(const item of file.events){
+      const pair=key(item.key,item.tag)
+      if(!names.has(item.key)||!Object.hasOwn(actions,item.decision)||!item.id||ids.has(item.id)
+        ||typeof item.tag!=='string'||!item.tag||/[\s,]/.test(item.tag)
+        ||(item.previous??null)!==(next.get(pair)?.id??null))throw Error('Конфликт решений')
+      ids.add(item.id);next.set(pair,item)
+    }
+    latest.clear();next.forEach((v,k)=>latest.set(k,v))
+    events=file.events;d.rows=originalRows.slice()
+    for(const item of events)addRow(names.get(item.key),item.tag)
+    $('message').textContent=`Загружено: ${events.length} событий`;draw()
+  }catch(error){$('message').textContent=error.message}
+  finally{e.target.value=''}
+}
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+draw()
+</script></html>

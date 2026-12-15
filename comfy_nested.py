@@ -3,6 +3,8 @@ from copy import deepcopy
 from urllib.parse import quote
 
 from .Scripts.configs import DetectorConfig
+from .Scripts.cascade import TAG_ROUTES
+from .Scripts.region_rule_defaults import child_route_default
 from .Scripts.evidence import Bundle
 from .Scripts.tag_postprocessing import validate_chain
 from .comfy_cascade import validate_plan, collect_cascade
@@ -17,9 +19,11 @@ def child_settings(detectors=None, sam_model=None, sources=None, *, tag_route='s
                    tag_enabled=True, local_operations=None, aggregate_operations=None):
     if (sam_model is None) != (not sources):
         raise ValueError('Child SAM needs child_sam_model + child_sources')
-    if tag_route not in ('separate', 'merge_to_parent') or type(tag_enabled) is not bool:
+    tag_route = child_route_default(tag_route)
+    if tag_route not in TAG_ROUTES or type(tag_enabled) is not bool:
         raise ValueError('Invalid child route or tag_enabled')
-    if not detectors and not sources and tag_enabled and not local_operations and not aggregate_operations:
+    if (tag_route != 'subtract_from_parent' and not detectors and not sources and tag_enabled
+            and not local_operations and not aggregate_operations):
         return None
     model = sam_model.data() if isinstance(sam_model, Bundle) else deepcopy(sam_model)
     value = dict(schema_version=1, detectors=[c.to_dict() for c in (detectors[0] if detectors else [])],
@@ -37,7 +41,12 @@ def validate_children(value):
         raise ValueError('Invalid nested Region Tag Rules children')
     if type(value.get('schema_version')) is not int or value['schema_version'] != 1:
         raise ValueError('Nested rules require schema_version=1')
-    build_plan(detectors=([DetectorConfig('__validation_root__', 'validation.pt', children=value)], {}))
+    # A standalone rules node does not know its parent until the graph is connected.
+    if value.get('tag_route') == 'subtract_from_parent':
+        value_for_root = dict(value, tag_route='separate')
+    else:
+        value_for_root = value
+    build_plan(detectors=([DetectorConfig('__validation_root__', 'validation.pt', children=value_for_root)], {}))
     return value
 
 
@@ -72,11 +81,14 @@ def build_plan(detectors=None, sam_model=None, sources=None):
                 if set(metadata) - {'schema_version', 'detectors', 'sam_model', 'sam_sources', 'tag_route',
                                      'tag_enabled', 'local_operations', 'aggregate_operations'}:
                     raise ValueError('Unknown nested settings')
-                if metadata.get('tag_route', 'separate') not in ('separate', 'merge_to_parent'):
+                if child_route_default(metadata.get('tag_route')) not in TAG_ROUTES:
                     raise ValueError('Invalid child tag_route')
                 active.add(id(metadata))
             settings = metadata or {}
-            stage = dict(stage_id=stage_id, parent_stage=parent, kind=kind, tag_route=route,
+            # Legacy merge applies to the attached stack. Subtraction is per source.
+            policy = child_route_default(settings.get('tag_route'))
+            stage = dict(stage_id=stage_id, parent_stage=parent, kind=kind,
+                         tag_route=policy if policy == 'subtract_from_parent' else route,
                          tag_enabled=settings.get('tag_enabled', True),
                          local_operations=settings.get('local_operations', []),
                          aggregate_operations=settings.get('aggregate_operations', []))
@@ -89,7 +101,7 @@ def build_plan(detectors=None, sam_model=None, sources=None):
             stages.append(stage)
             if metadata is not None:
                 walk(metadata.get('detectors', []), metadata.get('sam_sources', []), metadata.get('sam_model'),
-                     stage_id, metadata.get('tag_route', 'separate'), depth+1)
+                     stage_id, 'merge_to_parent' if policy == 'merge_to_parent' else 'separate', depth+1)
                 active.remove(id(metadata))
     walk(roots['detectors'], roots['sam_sources'], roots['sam_model'])
     return validate_plan(dict(schema_version=1, stages=stages)).data(), roots

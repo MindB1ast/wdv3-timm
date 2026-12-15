@@ -37,7 +37,17 @@ def check_id(value):
     return value
 
 
-def atomic_write(path, data):
+def read_blob(root, digest):
+    try:
+        data = (root / 'objects' / check_id(digest) / 'data').read_bytes()
+    except OSError as exc:
+        raise StoreError('Missing blob: ' + digest) from exc
+    if sha256(data) != digest:
+        raise StoreError('Checksum mismatch: ' + digest)
+    return data
+
+
+def atomic_write(path, data, *, create_only=False):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.pending-', dir=path.parent)
@@ -46,9 +56,40 @@ def atomic_write(path, data):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, path)
+        if create_only:
+            try:
+                # Never replace a concurrently published file under an active reader.
+                if os.name == 'nt':
+                    os.rename(name, path)
+                else:
+                    os.link(name, path)
+            except FileExistsError:
+                pass  # The caller verifies the winning content.
+        else:
+            os.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
+
+
+RESULT_SCHEMA_VERSION = 1
+
+
+def _store_metadata(db):
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='metadata'").fetchone():
+        return None
+    catalog = db.execute("SELECT value FROM metadata WHERE name='result_schema'").fetchone()
+    if catalog and catalog[0] != str(RESULT_SCHEMA_VERSION):
+        raise StoreError('Unsupported result_schema version')
+    existing = db.execute("SELECT value FROM metadata WHERE name='store'").fetchone()
+    if not existing:
+        return None
+    metadata = json.loads(existing[0])
+    if (not isinstance(metadata, dict) or type(metadata.get('schema_version')) is not int
+            or metadata['schema_version'] != 1):
+        raise StoreError('Unsupported store schema_version')
+    if not metadata.get('store_id'):
+        raise StoreError('Missing store_id')
+    return metadata
 
 
 class ArtifactStore:
@@ -61,38 +102,36 @@ class ArtifactStore:
         self.root = Path(store_path).expanduser().resolve() if store_path else self.dataset_root / '.wdv3'
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / 'index.sqlite3'
+        if self.db.exists():
+            with closing(sqlite3.connect(self.db.as_uri() + '?mode=ro', uri=True, timeout=30)) as db:
+                _store_metadata(db)
         with self.transaction() as db:
-            db.executescript('''
-                CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS artifacts (
+            metadata = _store_metadata(db)
+            # executescript implicitly commits BEGIN IMMEDIATE before running DDL.
+            db.execute('CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY, value TEXT NOT NULL)')
+            db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, artifact_id TEXT UNIQUE NOT NULL,
                     computation_key TEXT NOT NULL, stage TEXT NOT NULL, run_id TEXT NOT NULL,
-                    created REAL NOT NULL);
-                CREATE INDEX IF NOT EXISTS artifacts_key ON artifacts(computation_key, seq);
-                CREATE TABLE IF NOT EXISTS claims (
+                    created REAL NOT NULL)''')
+            db.execute('CREATE INDEX IF NOT EXISTS artifacts_key ON artifacts(computation_key, seq)')
+            db.execute('''CREATE TABLE IF NOT EXISTS claims (
                     computation_key TEXT PRIMARY KEY, owner TEXT NOT NULL,
-                    generation INTEGER NOT NULL, expires REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS operations (
+                    generation INTEGER NOT NULL, expires REAL NOT NULL)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS operations (
                     operation_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL,
-                    state TEXT NOT NULL, result TEXT);
-                CREATE TABLE IF NOT EXISTS entries (
+                    state TEXT NOT NULL, result TEXT)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS entries (
                     run_id TEXT NOT NULL, position INTEGER NOT NULL, entry TEXT NOT NULL,
-                    PRIMARY KEY(run_id, position));
-                CREATE TABLE IF NOT EXISTS manifests (run_id TEXT PRIMARY KEY, manifest TEXT NOT NULL);
-            ''')
-            db.execute('BEGIN IMMEDIATE')
-            existing = db.execute("SELECT value FROM metadata WHERE name='store'").fetchone()
-            if existing:
-                metadata = json.loads(existing[0])
-                if type(metadata.get('schema_version')) is not int or metadata['schema_version'] != 1:
-                    raise StoreError('Unsupported store schema_version')
-            else:
+                    PRIMARY KEY(run_id, position))''')
+            db.execute('CREATE TABLE IF NOT EXISTS manifests (run_id TEXT PRIMARY KEY, manifest TEXT NOT NULL)')
+            if metadata is None:
                 metadata = dict(schema_version=1, store_id=uuid.uuid4().hex)
                 db.execute("INSERT INTO metadata VALUES ('store', ?)", (canonical_bytes(metadata).decode(),))
             marker = self.root / 'store.json'
             if marker.exists() and json.loads(marker.read_bytes()) != metadata:
                 raise StoreError('Store marker/index mismatch or unsupported version')
-            atomic_write(marker, canonical_bytes(metadata))
+            if not marker.exists():
+                atomic_write(marker, canonical_bytes(metadata))
         self.store_id = metadata['store_id']
 
     @contextmanager
@@ -101,6 +140,9 @@ class ArtifactStore:
         try:
             db.execute('PRAGMA busy_timeout=30000')
             db.execute('PRAGMA synchronous=FULL')
+            db.execute('PRAGMA foreign_keys=ON')
+            if db.execute('PRAGMA foreign_keys').fetchone() != (1,):
+                raise StoreError('SQLite foreign keys unavailable')
             db.execute('BEGIN IMMEDIATE')
             yield db
             if db.in_transaction:
@@ -118,7 +160,9 @@ class ArtifactStore:
     def put_blob(self, data):
         digest = sha256(data)
         path = self.blob_path(digest)
-        if not path.exists() or sha256(path.read_bytes()) != digest:
+        if not path.exists():
+            atomic_write(path, data, create_only=True)
+        elif sha256(path.read_bytes()) != digest:
             # Restore damaged storage to the very same content identity; never accept corrupt bytes.
             atomic_write(path, data)
         if sha256(path.read_bytes()) != digest:
@@ -126,13 +170,7 @@ class ArtifactStore:
         return digest
 
     def get_blob(self, digest):
-        try:
-            data = self.blob_path(digest).read_bytes()
-        except OSError as exc:
-            raise StoreError('Missing blob: ' + digest) from exc
-        if sha256(data) != digest:
-            raise StoreError('Checksum mismatch: ' + digest)
-        return data
+        return read_blob(self.root, digest)
 
     def claim(self, key, *, lease_seconds=120, refresh=False):
         check_id(key)

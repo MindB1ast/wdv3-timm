@@ -256,9 +256,81 @@ app.registerExtension({
                     const result = selected[1];
                     imageView?.select(selected[2] || null, Number(source.value) === 0);
                     const format=detail.settings?.options || {};
-                    text.value = formattedTags(result, format);
+                    const removed = (result.route_history || []).filter(e => e.reason === "subtract_from_parent");
+                    const displayed = removed.length ? result.aggregate : result;
+                    text.value = formattedTags(displayed, format);
                     scores.replaceChildren();
+                    if (detail.ensemble) {
+                        const {schedule, events, policies, members} = detail.ensemble;
+                        const log = element("details");
+                        log.append(element("summary", `Ансамбль WD · ${schedule.mode} · пик: ${Math.max(0,...events.map(e=>e.active))}`));
+                        log.append(element("pre", JSON.stringify({members, policies, events}, null, 2)));
+                        scores.append(log);
+                        const row = result.member_scores ? result : detail.full_image;
+                        if (row?.member_scores) {
+                            const input = element("input");
+                            input.placeholder = "Имя тега, например smile";
+                            const values = element("pre");
+                            const updateScores = () => {
+                                const tag = input.value.trim().replaceAll(" ", "_");
+                                values.textContent = Object.entries(policies).flatMap(([cat,p]) => {
+                                    const names = tag ? [tag] : Object.keys(row[cat] || {}).slice(0,20);
+                                    return names.map(name => {
+                                        const parts = members.map(m=>`${m.id}: ${row.member_scores[m.id]?.[cat]?.[name] ?? "—"}`);
+                                        return `${cat}/${name} · ${p.method} · ${parts.join(", ")} → ${(row.raw_scores || row)[cat]?.[name] ?? "—"}`;
+                                    });
+                                }).join("\n");
+                            };
+                            input.oninput = updateScores;
+                            updateScores();
+                            const panel = element("details");
+                            panel.append(element("summary", result.member_scores ? "Оценки участников" : "Оценки участников · полный кадр"),input,values);
+                            scores.append(panel);
+                        }
+                    }
+                    if (detail.rule_plan?.length || detail.rule_history?.length) {
+                        const names = row => [...Object.keys(row.general || {}), ...Object.keys(row.character || {})].join(", ") || "—";
+                        scores.append(element("div", `Свои: ${names(result.own_snapshot || result)}`));
+                        if (result.aggregate) scores.append(element("div", `Агрегат: ${names(result.aggregate)}`));
+                        if (detail.pending_rules?.length) scores.append(element("div", `Ожидают merge: ${detail.pending_rules.join(", ")}`));
+                        else scores.append(element("div", `Caption: ${detail.merged_tags?.caption || "—"}`));
+                        const log = element("details");
+                        log.append(element("summary", "Правила кадра · источник → цель"));
+                        const labels = new Map(evidence.slice(2).map(([,row,meta]) => [row.region_uid || meta.key,meta.name]));
+                        const label = id => Array.isArray(id) ? id.map(label).join(", ") : labels.get(id) || id || "—";
+                        const value = item => typeof item === "object" && item !== null ? JSON.stringify(item) : item ?? "—";
+                        for (const e of detail.rule_history || []) {
+                            log.append(element("div", `${e.rule_id} · ${e.phase}/${e.snapshot} · ${label(e.source)} → ${label(e.target)} · ${e.category ?? ""} ${e.tag ?? ""}: ${value(e.before)} → ${value(e.after)} · ${e.reason}`));
+                            const winner = detail.merged_tags?.provenance?.[e.tag];
+                            if (winner) log.append(element("div", `В caption: ${label(winner.origin_region_uid || winner.source)}`));
+                        }
+                        scores.append(log);
+                    }
+                    if (result.wd_input) {
+                        const preview = element("img");
+                        preview.src = api.apiURL(`/view?${new URLSearchParams(result.wd_input)}`);
+                        preview.style.maxWidth = "100%";
+                        preview.alt = "Вход WD до изменения размера";
+                        const meta = element("pre", JSON.stringify(result.view, null, 2));
+                        meta.style.whiteSpace = "pre-wrap";
+                        const params = element("details");
+                        params.append(element("summary", "Окно, перенос, цвет и поля"), meta);
+                        preview.onload = () => label.textContent = `${preview.alt}: ${preview.naturalWidth}×${preview.naturalHeight}`;
+                        const label = element("div", preview.alt);
+                        scores.append(label, preview, params);
+                    } else if (result.wd_input_error) {
+                        scores.append(element("div", result.wd_input_error));
+                    }
                     if (result.region_uid) {
+                        if (removed.length) {
+                            const names = row => [...Object.keys(row.general), ...Object.keys(row.character)].join(", ") || "—";
+                            scores.append(element("div", `До (свои теги): ${names(result)}`),
+                                element("div", `После (итог региона): ${names(result.aggregate)}`));
+                            for (const event of removed) {
+                                const causes = event.witnesses.map(w => `${w.source} (${(100*w.score).toFixed(1)}%)`);
+                                scores.append(element("div", `Убрано: ${event.tag} ← ${causes.join(", ")}`));
+                            }
+                        }
                         const tree = element('details');
                         tree.append(element('summary', `Region: ${(result.stage_path || []).join(' / ')} · ${result.tag_route || 'separate'}`));
                         tree.append(element('pre', JSON.stringify({region_uid:result.region_uid,
@@ -281,7 +353,7 @@ app.registerExtension({
                         scores.append(container);
                     }
                     searchDecisions=()=>{};
-                    const decisionRows = Number(source.value) === 0 ? detail.decisions : result.decisions;
+                    const decisionRows = Number(source.value) === 0 ? detail.decisions : displayed.decisions;
                     const records = Array.isArray(decisionRows) ? decisionRows : decisionRows ?
                         Object.entries(decisionRows).flatMap(([category, tags]) => Object.entries(tags).map(([tag, decision]) =>
                             ({tag, category, ...decision, source:selected[2]?.name || "full"}))) :
@@ -355,7 +427,7 @@ app.registerExtension({
                     }
                     if (result.segmentation_score !== undefined) scores.append(element("div", `SAM confidence: ${(100 * result.segmentation_score).toFixed(1)}%`));
                     for (const category of ["ratings", "character", "general"]) {
-                        const entries = Object.entries(result[category] || {}).sort((a, b) => b[1] - a[1]);
+                        const entries = Object.entries(displayed[category] || {}).sort((a, b) => b[1] - a[1]);
                         if (!entries.length) continue;
                         const group = element("details"); group.open = category !== "general";
                         group.append(element("summary", `${category} (${entries.length})`));

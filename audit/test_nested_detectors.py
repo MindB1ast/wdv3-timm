@@ -39,6 +39,44 @@ def detect(images, stage):
 
 
 class NestedTests(unittest.TestCase):
+    def test_padding_independent_of_child_detection(self):
+        from wdv3_comfy_test.Scripts.sam_config import wd_settings
+        child = stack('face')
+        child[0][0].wd_view = wd_settings('percent',15,'#FFFFFF')
+        body = stack('body', nested.child_settings(child))
+        body[0][0].wd_view = wd_settings('px',8,'#ff0000')
+        restored = config.config_values(json.loads(json.dumps(config.config_data(detectors=body))))[1]
+        self.assertEqual(nested.build_plan(body), nested.build_plan(restored))
+        wd = runtime()
+        with patch.object(cascade, 'DetectorAdapters', return_value=detect), Image.new('RGB',(20,12),'white') as image:
+            data = pipeline.collect([image], wd, detectors=restored, options={'cache_mode':'reuse'})
+            rows = pipeline.apply_filters(data)['frames'][0]['detectors']
+            self.assertEqual(rows['body'][0]['view']['target_size'], [26,28])
+            self.assertEqual(rows['body/face'][0]['view']['target_size'], [14,16])
+            self.assertEqual(rows['body/face'][0]['detector_input_bbox'], [0,0,10,12])
+            body[0][0].wd_view = wd_settings('px',8,'#0000ff')
+            def forbidden(*args):
+                raise AssertionError('Unexpected detection')
+            with patch.object(cascade, 'DetectorAdapters', return_value=forbidden):
+                with self.assertRaisesRegex(cascade.CascadeExecutionError, 'WD scores'):
+                    pipeline.collect([image],wd,detectors=body,options={'cache_mode':'reuse_only'})
+                pipeline.collect([image],wd,detectors=body,options={'cache_mode':'reuse'})
+
+    def test_subtraction_is_per_child_and_never_a_root(self):
+        face = stack('face', nested.child_settings(tag_route='subtract_from_parent'))
+        with patch.object(cascade, 'DetectorAdapters', side_effect=AssertionError('model loaded')):
+            with self.assertRaisesRegex(ValueError, 'Root.*subtract_from_parent'):
+                nested.collect_nested([], runtime(), detectors=face)
+        children = (face[0] + stack('hand')[0], {})
+        body = stack('body', nested.child_settings(children, tag_route='merge_to_parent'))
+        restored = config.config_values(json.loads(json.dumps(config.config_data(detectors=body))))[1]
+        self.assertEqual(nested.build_plan(body), nested.build_plan(restored))
+        stages = nested.build_plan(restored)[0]['stages']
+        self.assertEqual({s['stage_id']: s['tag_route'] for s in stages},
+                         {'body': 'separate', 'body/face': 'subtract_from_parent', 'body/hand': 'merge_to_parent'})
+        with self.assertRaises(ValueError):
+            nested.child_settings(tag_route='typo')
+
     def test_flat_config_byte_shape_and_nested_roundtrip(self):
         ordinary = nodes.DetectorConfig('body', 'body.pt')
         self.assertEqual(ordinary.to_dict(), asdict(ordinary))

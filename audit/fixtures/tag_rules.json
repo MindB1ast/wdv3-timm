@@ -1,0 +1,36 @@
+{
+  "image_id": "rule-demo",
+  "workflows": {
+    "custom_tag_rules": ["WDV3CustomTagRule", "WDV3CombineTagRules","WDV3TagRuleCondition","WDV3ApplyTagRules","WDV3TagRuleExample"],
+    "basic_rule_copies": ["WDV3CopyBasicRule","WDV3RegionRules"],
+    "tag_rule_preset": ["WDV3SaveConfig","WDV3LoadConfig","WDV3RegionRules","WDV3CustomTagRule"]
+  },
+  "caption": "alice, blue eyes, hat, pigeon-toed, red eyes, scene, shirt, smile",
+  "actions": {
+    "copy": [["blue_eyes","shirt"], ["hat","red_eyes"]],
+    "union": [["blue_eyes","shirt"], ["hat","red_eyes"]],
+    "subtract": [["shirt"], ["hat"]],
+    "intersect": [["blue_eyes"], []],
+    "replace_selected": [["blue_eyes","shirt"], ["hat","red_eyes"]],
+    "move": [["blue_eyes","shirt"], ["hat","red_eyes"]],
+    "add_literal": [["blue_eyes","marker","shirt"], ["hat","marker"]],
+    "threshold": [["shirt"], ["hat"]]
+  },
+  "basic": {
+    "general_threshold": ["face","pigeon-toed",false],
+    "character_threshold": ["caption","alice",false],
+    "remove_from_regions": ["face","blue_eyes",false],
+    "remove_from_full": ["caption","scene",false],
+    "add_to_regions": ["face","marker",true],
+    "require_full_confirmation": ["caption","pigeon-toed",false],
+    "allowed_tags": ["face","smile",false],
+    "only_from_source": ["caption","shirt",false],
+    "full_image_only_tags": ["caption","blue_eyes",false],
+    "remove_tags_from_full_regex": ["caption","scene",false],
+    "remove_tags_from_region_regex": ["face","blue_eyes",false],
+    "exclude_from_region_regex": ["caption","pigeon-toed",false],
+    "only_from_source_regex": ["caption","shirt",false],
+    "allowed_tags_regex": ["face","smile",false],
+    "full_image_only_tags_regex": ["caption","blue_eyes",false]
+  }
+}

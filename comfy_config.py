@@ -48,12 +48,16 @@ def validate_config(data):
     allowed = {"general_threshold", "character_threshold", "image_batch_size", "region_batch_size",
                "replace_underscores", "escape_parentheses", "remove_tags", "prefix_tags", "suffix_tags",
                "remove_tags_regex", "tag_separator", "sam_batch_size",'cache_mode','cache_dataset_root','cache_refresh','low_memory_mode'}
+    allowed.add('custom_rules')
     if not isinstance(options, dict) or set(options) - allowed:
         raise ValueError("Unknown tagging settings in config")
     for name, value in options.items():
         if name=='cache_mode' and value not in ('reuse','reuse_only','refresh','off'):
             raise ValueError('Invalid cache_mode')
-        if name == 'remove_tags_regex':
+        if name == 'custom_rules':
+            from .Scripts.custom_rules import rules
+            options[name] = rules(value)
+        elif name == 'remove_tags_regex':
             if not isinstance(value, list):
                 raise ValueError('remove_tags_regex must be a list of patterns')
             TagMatcher(patterns=value, field=name)
@@ -113,6 +117,9 @@ def validate_config(data):
     data["sam_model"] = model
     if 'postprocessing' in data:
         data['postprocessing'] = validate_chain(data['postprocessing'])
+    if data.get('save_settings') is not None:
+        from .Scripts.result_files import save_settings
+        data['save_settings'] = save_settings(data['save_settings'])
     if 'calculation_store' in data and data['calculation_store'] is not None:
         store=data['calculation_store']
         if not isinstance(store,dict) or not isinstance(store.get('dataset_root'),str) or store.get('mode','reuse') not in ('reuse','reuse_only','refresh'):
@@ -129,12 +136,21 @@ def validate_config(data):
     if 'caption_export' in data and data['caption_export'] is not None:
         from .Scripts.caption_files import export_config
         data['caption_export']=export_config(**data['caption_export'])
+    if 'ensemble' in data:
+        from .comfy_ensemble import from_config
+        from_config(data['ensemble'])
     return data
 
 
 def validate_rules(rules):
     if not isinstance(rules, dict):
         raise ValueError("Region rules must be an object")
+    if 'custom_rules' in rules:
+        from .Scripts.custom_rules import rules as validate_custom
+        rules['custom_rules'] = validate_custom(rules['custom_rules'])
+    if 'wd_view' in rules:
+        from .Scripts.sam_config import wd_config
+        wd_config(rules['wd_view'])
     if rules.get('children') is not None:
         from .comfy_nested import validate_children
         validate_children(rules['children'])
@@ -167,7 +183,7 @@ def config_data(options=None, detectors=None, sources=None, sam_model=None, post
                             "sam_model": sam_model.get("loader_options") if sam_model is not None else None}
     if postprocessing is not None:
         data['postprocessing'] = postprocessing
-    if set(dataset_settings)-{'calculation_store','inference','caption_read','caption_edit','caption_export'}:
+    if set(dataset_settings)-{'calculation_store','inference','caption_read','caption_edit','caption_export','save_settings','ensemble'}:
         raise ValueError('Unknown dataset settings')
     data.update({k:v for k,v in dataset_settings.items() if v is not None})
     return validate_config(data)

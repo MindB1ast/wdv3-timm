@@ -85,7 +85,12 @@ class ProcessingTests(unittest.TestCase):
         with patch("wdv3_comfy_test.Scripts.sam3_adapter.SamWorker", side_effect=fake_worker(backend)) as factory:
             result = nodes.WDTagger().tag(torch.ones(2, 4, 4, 3), wd,
                 sam_model={"backend": "test"}, sources=[source()], sam_batch_size=1)
-        tags, details, regions = result["result"]
+        tags, details, regions, package = result["result"]
+        self.assertEqual(len(package.data()["images"]), 2)
+        for item in package.data()["images"]:
+            region = item["regions"][0]
+            self.assertTrue(region["mask"]["png"])
+            self.assertIn("from_sam", region["local"]["general"])
         self.assertEqual(factory.call_count, 1)
         self.assertEqual(backend.batches, [1, 1])
         self.assertTrue(backend.offloaded)

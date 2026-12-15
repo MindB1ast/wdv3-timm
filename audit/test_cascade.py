@@ -45,6 +45,13 @@ class PlanTests(unittest.TestCase):
         for value in bad:
             with self.subTest(value=value), self.assertRaises((ValueError, TypeError)):
                 compile_plan(value)
+
+        with self.assertRaisesRegex(ValueError, 'Root.*subtract_from_parent'):
+            compile_plan(plan(stage('body', tag_route='subtract_from_parent')))
+        value = plan(stage('body', tag_route=' '), stage('face', 'body', tag_route='subtract_from_parent'))
+        compiled = compile_plan(value)
+        self.assertEqual([s.tag_route for s in compiled.stages], ['separate', 'subtract_from_parent'])
+        self.assertEqual(compiled, compile_plan(compiled.data()))
         changed = deepcopy(plan(stage('body')))
         changed['stages'][0]['detector']['confidence'] = .8
         with self.assertRaisesRegex(ValueError, 'Conflicting'):

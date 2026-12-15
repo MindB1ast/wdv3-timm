@@ -18,6 +18,28 @@ automatic=importlib.import_module('wdv3_comfy_test.comfy_automatic_cache')
 
 
 class AutomaticCacheTests(unittest.TestCase):
+    def test_padding_image_and_folder_batches(self):
+        from wdv3_comfy_test.Scripts.sam_config import wd_settings
+        from unittest.mock import Mock
+        detector = Mock(return_value=[SimpleNamespace(boxes=[SimpleNamespace(xyxy=torch.tensor([[0.,0.,3.2,3.]]))])])
+        config = nodes.DetectorConfig('body','fixture.pt',wd_view=wd_settings('px',1,'#FFFFFF'))
+        stack = ([config],{'fixture.pt': detector})
+        wd = runtime()
+        nodes.WDTagger().tag(self.images,wd,detectors=stack)
+        config.wd_view = wd_settings('px',2,'#0000FF')
+        direct = nodes.WDTagger().tag(self.images,wd,detectors=stack)
+        self.assertEqual(detector.call_count,1)
+        paths = [self.root / f'{i}.png' for i in range(3)]
+        for i,path in enumerate(paths):
+            with Image.new('RGB',(8,6),(i,0,0)) as image:
+                image.save(path)
+        _, details = processing.tag_folder(dict(root=self.root,paths=paths),wd,{'image_batch_size':2},detectors=stack)
+        self.assertEqual(len(details),3)
+        for encoded in direct['result'][1]+details:
+            row = json.loads(encoded)['detectors']['body'][0]
+            self.assertAlmostEqual(row['bbox'][2],3.2,places=5)
+            self.assertEqual(row['view']['target_size'],[8,7])
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(dir='temp');self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve()
@@ -110,6 +132,17 @@ print(json.dumps(out['result'][0]))'''
         forbidden=Detector(True);wd=runtime(True)
         nodes.WDTagger().tag(self.images,wd,options=dict(self.options,remove_tags='light_tag'),detectors=([config],{str(path):forbidden}))
         self.assertEqual(forbidden.calls,0);self.assertEqual(wd.model.batches,[])
+        from wdv3_comfy_test.Scripts.sam_config import wd_settings
+        for pad, color in [(1,'#FFFFFF'), (1,'#0000FF'), (2,'#0000FF')]:
+            changed = nodes.DetectorConfig('body', str(path), wd_view=wd_settings('px',pad,color))
+            stack = ([changed], {str(path): forbidden})
+            with self.assertRaisesRegex(ValueError, 'wd_crop'):
+                nodes.WDTagger().tag(self.images,runtime(True),options=dict(self.options,cache_mode='reuse_only'),detectors=stack)
+            wd = runtime()
+            result = nodes.WDTagger().tag(self.images,wd,options=self.options,detectors=stack)
+            self.assertEqual(len(wd.model.batches), 1)
+            self.assertEqual(json.loads(result['result'][1][0])['detectors']['body'][0]['view']['padding_px'], [pad,pad])
+        self.assertEqual(forbidden.calls,0)
 
     def test_precomputed_sam_masks_survive_and_wd_is_reused(self):
         source=dict(name='face',prompt='face',confidence=.5,mask_threshold=.5,min_mask_area_px=1,max_regions=64,
@@ -122,6 +155,13 @@ print(json.dumps(out['result'][0]))'''
         again=nodes.WDTagger().tag(self.images,wd,options=self.options,sam_regions=[record])
         self.assertEqual(wd.model.batches,[])
         self.assertTrue(np.array_equal(again['result'][2][0]['regions']['face'][0]['mask'],mask))
+        source.update(view_mode='mask', padding_px=12)
+        legacy = nodes.WDTagger().tag(self.images,runtime(),sam_regions=[record])
+        view = json.loads(legacy['result'][1][0])['detectors']['face'][0]['view']
+        self.assertEqual(view['transform_version'],1)
+        self.assertEqual(view['padding_px'],[12,12])
+        self.assertEqual(view['crop_bbox'],[0,0,8,6])
+        self.assertEqual(view['background_rgb'],[255,255,255])
 
     def test_direct_sam_does_not_segment_again_for_new_rules(self):
         folder=self.root/'sam';folder.mkdir();(folder/'model.safetensors').write_bytes(b'sam-fixture')
@@ -137,6 +177,12 @@ print(json.dumps(out['result'][0]))'''
         with patch.object(processing,'segment_frames',side_effect=AssertionError('SAM must not run')):
             result=nodes.WDTagger().tag(self.images,wd,options=dict(self.options,remove_tags='light_tag'),sam_model=settings,
                                       sources=[dict(source,rules={'remove_tags_from_region':['dark_tag']})])
+            from wdv3_comfy_test.Scripts.sam_config import wd_settings
+            for mode in ('bbox', 'mask'):
+                changed = dict(source, view_mode=mode, rules=dict(wd_view=wd_settings('percent',10,'#0000ff')))
+                fresh = runtime()
+                nodes.WDTagger().tag(self.images,fresh,options=self.options,sam_model=settings,sources=[changed])
+                self.assertEqual(len(fresh.model.batches),1)
         self.assertEqual(wd.model.batches,[])
         self.assertTrue(np.array_equal(result['result'][2][0]['regions']['face'][0]['mask'],mask))
 

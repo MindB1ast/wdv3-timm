@@ -14,8 +14,7 @@ class TagRegexTests(unittest.TestCase):
         for group in schema.values():
             self.assertFalse(any(spec[0] in ('FLOAT', 'INT', 'STRING', 'BOOLEAN') for spec in group.values()))
         images = torch.ones(1, 4, 4, 3)
-        with patch('wdv3_comfy_test.comfy_evidence.cached_segment', return_value=[]) as segment, \
-             patch('wdv3_comfy_test.comfy_processing.tag_frames', return_value=([''], [{}])):
+        with patch('wdv3_comfy_test.comfy_evidence.cached_segment', return_value=None) as segment:
             nodes.WDTagger().tag(images, runtime(), options={'sam_batch_size': 3},
                                  sam_model={}, sources=[{'name': 'sam'}])
         self.assertEqual(segment.call_args.args[-1], 3)

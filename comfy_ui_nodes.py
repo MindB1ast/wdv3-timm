@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from comfy_api.latest import io
 from .comfy_input_help import string_input
+from .comfy_coordinate_nodes import PROFILES, WDCoordinateSettings
 import folder_paths
 from comfy.utils import ProgressBar
 
@@ -19,6 +20,8 @@ from .Scripts.preprocess import GLOBAL_EXCLUDED_REGION_TAGS
 
 RULES = io.Custom("WDV3_RULES")
 OPTIONS = io.Custom("WDV3_OPTIONS")
+RESULT_PACKAGE = io.Custom("WDV3_RESULT_PACKAGE")
+SAVE_SETTINGS = io.Custom("WDV3_RESULT_SAVE_SETTINGS")
 DETECTORS = io.Custom("WDV3_DETECTORS")
 SAM_MODEL = io.Custom("WDV3_SAM_MODEL")
 SAM_SOURCES = io.Custom("WDV3_SAM_SOURCES")
@@ -115,13 +118,13 @@ class WDTaggingOptions(io.ComfyNode):
                     io.Int.Input('sam_batch_size', default=1, min=1, max=16,
                         tooltip='Сколько исходных изображений SAM сегментирует одновременно. Это не число областей или источников. Сохраняется в options pipeline-конфига.'),
                     io.Combo.Input('cache_mode',options=['reuse','reuse_only','refresh','off'],default='reuse',optional=True,display_name='calculation_mode',
-                        tooltip='reuse = automatic: reuse saved calculations, compute only missing stages. reuse_only = saved calculations only, never run inference. refresh = recalculate. off = do not use persistent calculations. Saving TXT/JSON is controlled separately in Tag Folder.'),
+                        tooltip='reuse — использовать кэш и досчитать недостающее; reuse_only — только готовые расчёты; refresh — пересчитать; off — не использовать постоянный кэш. Вложенный каскад использует кэш текущего процесса вместо .wdv3. После перезапуска ComfyUI этот кэш пуст. Если расчётов не хватает, в режиме reuse_only каскад выдаёт ошибку без запуска моделей для пересчёта. Сохранение TXT/JSON настраивается отдельно в Tag Folder.'),
                     string_input('cache_dataset_root',default='',optional=True,display_name='dataset_folder_override',
-                        tooltip='Tag Folder: leave empty; calculations are stored automatically beside images in Image Folder/.wdv3. Override only to reuse another dataset folder. Accepts the dataset folder or its .wdv3 folder. This is independent of the TXT/JSON output directory. For IMAGE input, choose a dataset folder once.'),
+                        tooltip='В Tag Folder оставь поле пустым, чтобы хранить расчёты в .wdv3 внутри папки из Image Folder. Укажи путь, если нужен другой кэш. Для входа IMAGE при включённом постоянном кэше путь обязателен. Можно указать папку датасета (C:/dataset) или её .wdv3 (C:/dataset/.wdv3). Это не папка вывода TXT/JSON.'),
                     string_input('cache_refresh',default='',optional=True,display_name='refresh_selection',
                         tooltip='Только для refresh: имена детекторов или стадии через запятую. Пусто — всё. Для изменения фильтров используйте reuse.'),
                     io.Boolean.Input('low_memory_mode',default=True,optional=True,
-                        tooltip='On: release WD weights from RAM before SAM; reload WD only when inference is needed. Uses less peak RAM but can be slower. Off: keep WD weights resident to avoid reloading; requires enough RAM for WD and SAM together. SAM remains isolated in a worker in both modes. Cached results are unchanged.')],
+                        tooltip='Включено: освобождает веса WD из RAM перед запуском SAM и загружает их снова только при необходимости. Уменьшает пиковый расход памяти, но может замедлить обработку. Выключено: оставляет веса WD в RAM, чтобы не загружать их повторно; памяти должно хватать на WD и SAM одновременно. SAM в обоих режимах работает в отдельном процессе. Результаты в кэше не меняются.')],
             outputs=[OPTIONS.Output("options",
                         tooltip='Глобальные настройки тегирования. Подключите к options у Tag Image / Regions, Tag Folder, Collect Evidence или Apply Filters; также можно сохранить через Save Pipeline Config.')])
 
@@ -137,6 +140,8 @@ class WDTaggingOptions(io.ComfyNode):
 class WDRegionRules(io.ComfyNode):
     @classmethod
     def define_schema(cls):
+        from .Scripts.cascade import TAG_ROUTES
+        color_input = io.Color.Input if hasattr(io, 'Color') else string_input
         return io.Schema(node_id="WDV3RegionRules", display_name="WDV3 Region Tag Rules", category="WDV3/Settings",
             description="Задаёт правила тегов YOLO/SAM-источника и необязательный дочерний стек детекторов. Подключите детей к child_detectors либо child_sam_model + child_sources, затем rules — к родительскому YOLO Detector или SAM Text / Region Settings. Дети ищут внутри исходного bbox родителя. Буквальные теги и regex задаются раздельно.",
             inputs=[io.Float.Input("general_threshold", default=.35, min=0, max=1, step=.01,
@@ -160,10 +165,20 @@ class WDRegionRules(io.ComfyNode):
                     DETECTORS.Input('child_detectors', optional=True, tooltip='Дочерний стек обычных YOLO Detector / Combine YOLO Detectors. Ищет внутри каждого исходного bbox этого источника, без маски или заливки родителя.'),
                     SAM_MODEL.Input('child_sam_model', optional=True, tooltip='Модель дочернего SAM из Load SAM 3.1; подключите вместе с child_sources.'),
                     SAM_SOURCES.Input('child_sources', optional=True, display_name='child_sam_queries', tooltip='Дочерние запросы SAM с собственными обычными настройками и rules. Для следующих уровней подключите детей в их Region Tag Rules.'),
-                    io.Combo.Input('child_tag_route', options=['separate', 'merge_to_parent'], default='separate', optional=True, tooltip='Оставить дочерние области отдельными либо добавить их теги непосредственному родителю.'),
+                    io.Combo.Input('child_tag_route', options=list(TAG_ROUTES), default='separate', optional=True, tooltip='separate — оставить регионы отдельно. merge_to_parent на родителе добавляет ему теги подключённых детей. subtract_from_parent на ребёнке (например, лице) убирает его принятые теги из итогового набора своего родителя (человека). У ребёнка теги остаются и могут попасть в общий caption.'),
                     io.Boolean.Input('tag_enabled', default=True, optional=True, tooltip='Тегировать этот источник через WD. Выключите для промежуточного детектора, который только находит области для детей.'),
+                    io.Boolean.Input('wd_view_enabled', default=False, optional=True,
+                        tooltip='Включить отступы для входа WD этого источника вместо padding_px SAM. У края окно сдвигается внутрь кадра. Область поиска дочерних детекторов не меняется.'),
+                    io.Combo.Input('padding_unit', options=['px', 'percent'], default='px', optional=True,
+                        tooltip='px — пиксели. percent — процент ширины слева и справа, высоты сверху и снизу. Например, 200×100 при 10% даёт 240×120.'),
+                    io.Float.Input('padding_value', default=0., min=0., max=16384., step=.1, optional=True,
+                        tooltip='Отступ с каждой стороны с округлением вверх. В режиме SAM mask также открывает контекст вокруг маски.'),
+                    color_input('background_color', default='#FFFFFF', optional=True,
+                        tooltip='Нажмите на цвет для выбора фона. При wd_view_enabled WD видит его вне видимой маски SAM и на искусственных полях. Прозрачность игнорируется. Лишние теги исключайте в remove_from_regions.'),
                     io.Custom('WDV3_POSTPROCESSING').Input('local_operations', optional=True),
-                    io.Custom('WDV3_POSTPROCESSING').Input('aggregate_operations', optional=True)],
+                    io.Custom('WDV3_POSTPROCESSING').Input('aggregate_operations', optional=True),
+                    io.Custom('WDV3_TAG_RULES').Input('custom_rules',optional=True,
+                        tooltip='Цепочка Custom Tag Rule. Точкой отсчёта станет каждый регион этого источника.')],
             outputs=[RULES.Output("rules",
                         tooltip='Правила и необязательный дочерний стек одного источника. Подключите к rules родительского YOLO Detector или SAM Text / Region Settings.')])
 
@@ -173,7 +188,8 @@ class WDRegionRules(io.ComfyNode):
                 only_from_source="", allowed_tags="", full_image_only_tags=None,
                 child_detectors=None, child_sam_model=None, child_sources=None,
                 child_tag_route='separate', tag_enabled=True,
-                local_operations=None, aggregate_operations=None, **regex_rules):
+                local_operations=None, aggregate_operations=None, wd_view_enabled=False,
+                padding_unit='px', padding_value=0., background_color='#FFFFFF', custom_rules=None, **regex_rules):
         rules={"region_gen_threshold": general_threshold, "region_char_threshold": character_threshold,
             "remove_tags_from_full": parse_tags(remove_from_full),
             "remove_tags_from_region": parse_tags(remove_from_regions),
@@ -182,6 +198,14 @@ class WDRegionRules(io.ComfyNode):
             "only_from_source": parse_tags(only_from_source), "allowed_tags": parse_tags(allowed_tags),
             "full_image_only_tags": None if full_image_only_tags is None else parse_tags(full_image_only_tags)}
         from .comfy_config import validate_rules
+        from .Scripts.sam_config import wd_settings
+        if type(wd_view_enabled) is not bool:
+            raise ValueError('wd_view_enabled must be boolean')
+        view = wd_settings(padding_unit, padding_value, background_color)
+        if wd_view_enabled:
+            rules['wd_view'] = view
+        if custom_rules is not None:
+            rules['custom_rules'] = custom_rules
         unknown = set(regex_rules) - {field + '_regex' for field in REGEX_RULE_FIELDS}
         if unknown:
             raise ValueError('Unknown regex rules: ' + ', '.join(sorted(unknown)))
@@ -323,7 +347,7 @@ class WDSAMSource(io.ComfyNode):
                     io.Combo.Input("view_mode", options=["bbox", "mask"],
                         tooltip='Какой фрагмент получит WD для тегирования региона. mask — вырезка объекта по маске SAM: внутри минимального прямоугольника вокруг маски пиксели вне объекта заливаются белым, поэтому исходный фон меньше влияет на теги. bbox — минимальный прямоугольник вокруг той же маски целиком: исходный фон и соседние объекты внутри сохраняются и могут влиять на теги. padding_px добавляет контекст; в mask он также расширяет видимую область вокруг маски. Сама найденная SAM-маска от выбора режима не меняется.'),
                     io.Int.Input("padding_px", default=0, min=0, max=4096,
-                        tooltip='Отступ в пикселях исходного изображения вокруг bbox маски, с обрезкой по краям картинки. 0 — плотная вырезка. В bbox добавляет исходный фон; в mask также расширяет видимую маску на этот отступ, сохраняя немного окружения объекта. Остальное в mask заливается белым.'),
+                        tooltip='Отступ в пикселях исходного изображения вокруг bbox маски, с обрезкой по краям картинки. 0 — плотная вырезка. В bbox добавляет исходный фон; в mask также расширяет видимую маску на этот отступ, сохраняя немного окружения объекта. Остальное в mask заливается белым. При wd_view_enabled в Region Tag Rules вместо padding_px используются отступ и цвет из правил.'),
                     RULES.Input("rules", optional=True,
                         tooltip='Подключите rules из Region Tag Rules: пороги WD, удаление и добавление тегов применятся к регионам этого источника. Без подключения используются стандартные правила.'), SAM_SOURCES.Input("previous_sources", display_name="previous_sam_queries", optional=True,
                         tooltip='Необязательно: запросы SAM от другой SAM Text / Region Settings. Текущий запрос добавится к списку. Для отдельных веток используйте Combine SAM Queries; имена источников должны быть уникальны.')],
@@ -401,6 +425,32 @@ class WDLoadFolder(io.ComfyNode):
         return io.NodeOutput(files, len(files["paths"]))
 
 
+class WDResultSaveSettings(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        from .Scripts.result_files import MODES, TXT_MODES
+        return io.Schema(node_id="WDV3ResultSaveSettings", display_name="WDV3 Result Save Settings",
+            category="WDV3/Output", description="Настройки файлов для Tag Folder и Save Result. При подключении оставьте overwrite выключенным.",
+            inputs=[
+                io.Combo.Input("txt_mode", options=list(TXT_MODES), default="error",
+                               tooltip="error — остановиться, skip — оставить файл, append — дополнить без повторов, overwrite — заменить."),
+                io.Combo.Input("json_mode", options=list(MODES), default="error",
+                               tooltip="Действие для существующего JSON. Геометрия разных запусков не объединяется."),
+                io.Boolean.Input("save_package", default=False, tooltip="Записать папку .package с изображением, масками и manifest.json. В Save Result подключите result_package."),
+                io.Combo.Input("package_mode", options=list(MODES), default="error", tooltip="Действие при наличии manifest.json."),
+                io.Boolean.Input("include_crops", default=False, tooltip="Добавить PNG-вырезки по рамкам регионов."),
+                io.Boolean.Input("include_preview", default=False, tooltip="Добавить обзор с номерами регионов из manifest.json."),
+                string_input("directory_override", default="", tooltip="Пусто — использовать output_directory ноды сохранения."),
+                string_input("tag_separator", default=", ", tooltip="Для append укажите разделитель как в Tagging Settings. Пробел без запятой неоднозначен."),
+                PROFILES.Input('coordinate_profiles', optional=True, tooltip='Форматы координат для manifest.json при save_package. Сохраняются в пресете настроек.')],
+            outputs=[SAVE_SETTINGS.Output("save_settings", tooltip="Подключите к Tag Folder, Save Result или Save Pipeline Config.")])
+
+    @classmethod
+    def execute(cls, **values):
+        from .Scripts.result_files import save_settings
+        return io.NodeOutput(save_settings(values))
+
+
 class WDTagFolder(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -424,20 +474,41 @@ class WDTagFolder(io.ComfyNode):
                         tooltip='Источники YOLO из YOLO Detector / Combine YOLO Detectors / Load Pipeline Config. Их прямоугольные вырезки тегируются WD вместе с полным изображением; фон внутри вырезок сохраняется.'), SAM_MODEL.Input("sam_model", optional=True,
                         tooltip='Настройки SAM из Load SAM 3.1 или Load Pipeline Config. Подключайте вместе с запросами SAM. SAM ищет объекты по тексту; для получения тегов также нужна модель WD.'),
                     SAM_SOURCES.Input("sources", display_name='sam_queries', optional=True,
-                        tooltip='Текстовые запросы SAM и настройки регионов из SAM Text / Region Settings, Combine SAM Queries или Load Pipeline Config. Подключайте вместе с sam_model. Каждый источник сохраняет собственные пороги, режим вырезки и правила.')],
+                        tooltip='Текстовые запросы SAM и настройки регионов из SAM Text / Region Settings, Combine SAM Queries или Load Pipeline Config. Подключайте вместе с sam_model. Каждый источник сохраняет собственные пороги, режим вырезки и правила.'),
+                    SAVE_SETTINGS.Input("save_settings", optional=True, tooltip="Режимы файлов и пакет с масками из Result Save Settings."),
+                    io.Boolean.Input("save_workflow", default=False, optional=True,
+                        tooltip='При записи TXT/JSON сохранить один workflow.json рядом с результатами; для API без графа — pipeline-config.json. Граф может содержать локальные пути и приватные значения виджетов.')],
             outputs=[io.String.Output("tags", is_output_list=True,
                         tooltip='Готовый текст тегов: отдельная строка на каждое изображение, с выбранным форматированием. Можно передать в текстовый промпт или tags у Save Result вместе с results_json из той же ветки.'), io.String.Output("results_json", is_output_list=True,
-                        tooltip='Подробный JSON для каждого изображения: теги полного кадра и регионов, оценки и происхождение итоговых тегов. Подключите к Results Viewer или Save Result. Это содержимое JSON, а не путь к файлу.')])
+                        tooltip='Подробный JSON для каждого изображения: теги полного кадра и регионов, оценки и происхождение итоговых тегов. Подключите к Results Viewer или Save Result. Это содержимое JSON, а не путь к файлу.'),
+                     RESULT_PACKAGE.Output("result_package", tooltip="Все кадры папки с тегами, изображениями и доступными масками для Save Result.")])
+
+    @classmethod
+    def fingerprint_inputs(cls, save_workflow=False, **kwargs):
+        # The UI workflow is execution metadata, not part of ComfyUI's cache key.
+        return False if save_workflow is False else float('nan')
 
     @classmethod
     def execute(cls, files, wd_model, options, save_txt, save_json, output_directory, overwrite,
-                sam_batch_size, detectors=None, sam_model=None, sources=None, postprocessing=None):
+                sam_batch_size, detectors=None, sam_model=None, sources=None, postprocessing=None,
+                save_workflow=False, save_settings=None):
         if sources and sam_model is None:
             raise ValueError("SAM sources need sam_model")
+        snapshot = None
+        if save_workflow and (save_txt or save_json or (save_settings or {}).get("save_package")):
+            from .comfy_workflow_snapshot import folder_snapshot
+            snapshot = folder_snapshot(getattr(cls.hidden, 'extra_pnginfo', None), wd_model, options,
+                detectors=detectors, sources=sources, sam_model=sam_model, postprocessing=postprocessing,
+                sam_batch_size=sam_batch_size, save_txt=save_txt, save_json=save_json, save_settings=save_settings)
+        from .Scripts.result_package import ResultPackage, SCHEMA_VERSION
+        images, report = [], []
         tags, details = tag_folder(files, wd_model, options, detectors=detectors, sam_settings=sam_model if sources else None,
-            sources=sources, sam_batch_size=sam_batch_size, output_directory=output_directory,
+            package_images=images, save_settings=save_settings, report=report,
+            sources=sources, sam_batch_size=sam_batch_size, output_directory=output_directory, snapshot=snapshot,
             save_txt=save_txt, save_json=save_json, overwrite=overwrite, progress=progress, postprocessing=postprocessing)
-        return io.NodeOutput(tags, details)
+        package = ResultPackage.from_json(json.dumps(dict(schema_version=SCHEMA_VERSION, images=images),
+                                                     ensure_ascii=False, separators=(",", ":"), sort_keys=True))
+        return io.NodeOutput(tags, details, package, ui={"text": [json.dumps(report, ensure_ascii=False)]})
 
 
 class WDSaveResult(io.ComfyNode):
@@ -460,17 +531,24 @@ class WDSaveResult(io.ComfyNode):
                     io.Boolean.Input("overwrite", default=False,
                         tooltip='Разрешить заменять существующие файлы с теми же именами. Если выключено, при совпадении имён будет ошибка: выберите другое имя или папку.'),
                     string_input("tags", force_input=True, optional=True,
-                        tooltip='Для сохранения только TXT достаточно этого входа; results_json не нужен. Если подключены оба, берите их из одной ветки. Сохраняет точное форматирование текста, включая пробелы и экранирование скобок. Без подключения текст берётся из JSON.')],
+                        tooltip='Для сохранения только TXT достаточно этого входа; results_json не нужен. Если подключены оба, берите их из одной ветки. Сохраняет точное форматирование текста, включая пробелы и экранирование скобок. Без подключения текст берётся из JSON.'),
+                    SAVE_SETTINGS.Input("save_settings", optional=True, tooltip="Настройки файлов из Result Save Settings."),
+                    RESULT_PACKAGE.Input("result_package", optional=True, tooltip="Для save_package подключите пакет из той же ветки, что tags или results_json.")],
             outputs=[io.String.Output("txt_path",
                         tooltip='Полный путь к сохранённому TXT. Пустая строка, если сохранение TXT выключено.'), io.String.Output("json_path",
                         tooltip='Полный путь к сохранённому JSON. Пустая строка, если сохранение JSON выключено.')])
 
     @classmethod
-    def execute(cls, results_json=None, output_directory=None, filename=None, result_index=None, save_txt=None, save_json=None, overwrite=None, tags=None):
+    def execute(cls, results_json=None, output_directory=None, filename=None, result_index=None, save_txt=None, save_json=None, overwrite=None, tags=None, save_settings=None, result_package=None):
         from .comfy_export import save_result
+        report = []
+        if (save_settings and len(save_settings) != 1) or (result_package and len(result_package) != 1):
+            raise ValueError("Connect one save_settings and one result_package per batch")
         txt_path, json_path = save_result(results_json, output_directory[0], filename[0],
+            save_settings=save_settings[0] if save_settings else None, report=report,
+            result_package=result_package[0] if result_package else None,
             result_index=result_index[0], tags=tags, save_txt=save_txt[0], save_json=save_json[0], overwrite=overwrite[0])
-        return io.NodeOutput(txt_path, json_path, ui={"text": [f"Saved: {path}" for path in (txt_path, json_path) if path]})
+        return io.NodeOutput(txt_path, json_path, ui={"text": [f"{r['status']}: {r['path']}" for r in report]})
 
 
 class WDSaveRegionResults(io.ComfyNode):
@@ -499,7 +577,8 @@ class WDSaveRegionResults(io.ComfyNode):
                      tooltip='0 — полный кадр, 1 — регионы детекторов на полном кадре, 2 — их дети и так далее. Используется в режимах exact и up_to.'),
                  RESULTS.Input('results', optional=True, tooltip='Подключите структурированный results вместо results_json. Этот вход необходим для PNG-масок.'),
                  io.Boolean.Input('include_masks', default=False, optional=True,
-                     tooltip='Сохранить выбранные SAM-маски отдельными PNG исходного размера. Требуется вход results.')],
+                     tooltip='Сохранить выбранные SAM-маски отдельными PNG исходного размера. Требуется вход results.'),
+                 PROFILES.Input('coordinate_profiles', optional=True, tooltip='Добавить в .regions.json форматы из Coordinate Settings или Load Pipeline Config.')],
             outputs=[io.String.Output('json_path', tooltip='Путь к файлу компактного JSON.'),
                      io.String.Output('status', tooltip='Статус записи файла.')])
 
@@ -507,7 +586,7 @@ class WDSaveRegionResults(io.ComfyNode):
     def execute(cls, results_json=None, *, output_directory, filename, result_index, write_mode,
                 include_full, include_scores, include_ratings, include_caption, include_aggregate, include_history,
                 include_regions=None, include_general=None, include_character=None, depth_mode=None, depth_level=None,
-                results=None, include_masks=None):
+                results=None, include_masks=None, coordinate_profiles=None):
         from .comfy_export import save_region_results
         path, status = save_region_results(results_json, output_directory[0], filename[0],
             result_index=result_index[0], write_mode=write_mode[0], include_full=include_full[0],
@@ -518,7 +597,8 @@ class WDSaveRegionResults(io.ComfyNode):
             include_character=True if include_character is None else include_character[0],
             depth_mode="all" if depth_mode is None else depth_mode[0],
             depth_level=0 if depth_level is None else depth_level[0],
-            results=results, include_masks=False if include_masks is None else include_masks[0])
+            results=results, include_masks=False if include_masks is None else include_masks[0],
+            coordinate_profiles=coordinate_profiles[0] if coordinate_profiles else None)
         return io.NodeOutput(path, status, ui={'text': [f'{status}: {path}']})
 
 
@@ -663,13 +743,19 @@ class WDSaveConfig(io.ComfyNode):
                     io.Custom('WDV3_INFERENCE').Input('inference',optional=True),
                     io.Custom('WDV3_CAPTION_READ').Input('caption_read',optional=True),
                     io.Custom('WDV3_CAPTION_EDIT').Input('caption_edit',optional=True),
-                    io.Custom('WDV3_CAPTION_EXPORT').Input('caption_export',optional=True)],
+                    io.Custom('WDV3_CAPTION_EXPORT').Input('caption_export',optional=True),
+                    SAVE_SETTINGS.Input("save_settings", optional=True, tooltip="Сохранить настройки записи файлов."),
+                    MODEL.Input("wd_model",optional=True,tooltip="Ансамбль WD Tagger Ensemble, включая участников и расписание.")],
             outputs=[io.String.Output("config_path",
                         tooltip='Полный путь к JSON-пресету. Загрузите его через Load Pipeline Config; после создания нового пресета может понадобиться обновить ComfyUI.')])
 
     @classmethod
     def execute(cls, preset_name, overwrite, options=None, detectors=None, sources=None, sam_model=None, postprocessing=None, **dataset_settings):
         from .comfy_config import config_data, save_config
+        wd = dataset_settings.pop('wd_model',None)
+        if wd is not None:
+            from .comfy_ensemble import Ensemble, Member
+            dataset_settings['ensemble'] = (wd if isinstance(wd,Ensemble) else Ensemble([Member('A',wd)])).config()
         if options is None and detectors is None and sources is None and sam_model is None and postprocessing is None and not any(v is not None for v in dataset_settings.values()):
             raise ValueError("Connect settings, YOLO detectors or SAM sources to save")
         path = save_config(preset_directory(), preset_name, config_data(options, detectors, sources, sam_model, postprocessing, **dataset_settings), overwrite)
@@ -680,7 +766,7 @@ class WDLoadConfig(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="WDV3LoadConfig", display_name="WDV3 Load Pipeline Config", category="WDV3/Settings",
-            description="Открывает JSON-пресет и выдаёт options, detectors, запросы SAM, sam_model и postprocessing. Подключите нужные выходы к соответствующим этапам обработки. Пресет содержит настройки, а WD-модель выбирается отдельно в Load Tagger Model.",
+            description="Открывает JSON-пресет и выдаёт настройки, источники и postprocessing. Если сохранён ансамбль, подключите wd_model. Для старых пресетов используйте Load Tagger Model.",
             inputs=[io.Combo.Input("preset", options=list(preset_files()) or ["No saved configs"],
                         tooltip='Сохранённый или примерный JSON-пресет. Подключите его выходы к ноде тегирования. Модели и изображения не хранятся в пресете; если новый файл не появился в списке, обновите ComfyUI.')],
             outputs=[OPTIONS.Output("options",
@@ -695,7 +781,10 @@ class WDLoadConfig(io.ComfyNode):
                      io.Custom('WDV3_INFERENCE').Output('inference'),
                      io.Custom('WDV3_CAPTION_READ').Output('caption_read'),
                      io.Custom('WDV3_CAPTION_EDIT').Output('caption_edit'),
-                     io.Custom('WDV3_CAPTION_EXPORT').Output('caption_export')])
+                     io.Custom('WDV3_CAPTION_EXPORT').Output('caption_export'),
+                      SAVE_SETTINGS.Output("save_settings", tooltip="Настройки записи для Tag Folder или Save Result."),
+                      MODEL.Output("wd_model",tooltip="Сохранённый ансамбль WD. В старых пресетах отсутствует."),
+                      PROFILES.Output('coordinate_profiles', tooltip='Профили из Result Save Settings для Save Compact JSON или продолжения цепочки.')])
 
     @classmethod
     def fingerprint_inputs(cls, preset):
@@ -711,17 +800,27 @@ class WDLoadConfig(io.ComfyNode):
             raise ValueError("Unknown preset. Refresh ComfyUI to update the preset dropdown.")
         data = json.loads(path.read_text(encoding="utf-8"))
         options, detectors, sources, model = config_values(data)
+        from .comfy_ensemble import from_config
         from .Scripts.tag_postprocessing import validate_chain
         return io.NodeOutput(Bundle.pack('rules',options), detectors, sources, sam_model_settings(**model) if model else None,
                              validate_chain(data.get('postprocessing', [])),
-                             *(data.get(key) for key in ('calculation_store','inference','caption_read','caption_edit','caption_export')))
+                             *(data.get(key) for key in ('calculation_store','inference','caption_read','caption_edit','caption_export','save_settings')),
+                             from_config(data['ensemble'],load=True) if 'ensemble' in data else None,
+                             (data.get('save_settings') or {}).get('coordinate_profiles'))
 
 
 NODE_CLASSES = [WDTaggingOptions, WDRegionRules, WDYOLODetector, WDSAMLoader, WDSAMSource,
                 WDSAMSegment, WDLoadFolder, WDTagFolder, WDPreview, WDCombineDetectors, WDCombineSAMSources,
-                WDSaveConfig, WDLoadConfig, WDSaveResult, WDSaveRegionResults, WDSaveBatchResults]
+                WDSaveConfig, WDLoadConfig, WDSaveResult, WDSaveRegionResults, WDSaveBatchResults, WDResultSaveSettings]
 
 from .comfy_pipeline_nodes import NODE_CLASSES as PIPELINE_CLASSES
 NODE_CLASSES += PIPELINE_CLASSES
 from .comfy_persistent_nodes import NODE_CLASSES as DATASET_CLASSES
 NODE_CLASSES += DATASET_CLASSES
+from .comfy_rule_nodes import NODE_CLASSES as RULE_CLASSES
+NODE_CLASSES += RULE_CLASSES
+from .comfy_ensemble_nodes import NODE_CLASSES as ENSEMBLE_CLASSES
+NODE_CLASSES += ENSEMBLE_CLASSES
+NODE_CLASSES.append(WDCoordinateSettings)
+from .comfy_review_nodes import CompareTags, ReleaseReference
+NODE_CLASSES.extend([CompareTags, ReleaseReference])

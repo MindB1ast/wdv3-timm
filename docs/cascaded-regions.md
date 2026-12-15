@@ -30,7 +30,8 @@ child_detectors и SAM-пару. Чтобы получить следующий 
 | child_detectors | Обычный YOLO-стек, запускаемый в bbox этого источника |
 | child_sam_model + child_sources | Модель и обычные запросы дочернего SAM |
 | child_tag_route = separate | Оставить дочерние области отдельными |
-| child_tag_route = merge_to_parent | Дополнить теги непосредственного родителя |
+| child_tag_route = merge_to_parent | На родителе: принять теги подключённых детей |
+| child_tag_route = subtract_from_parent | На ребёнке: убрать его принятые теги у своего родителя, оставить у ребёнка |
 | tag_enabled | Собственное WD-тегирование этого источника; false оставляет геометрию для детей |
 | local_operations | Необязательная цепочка над собственными принятыми тегами |
 | aggregate_operations | Необязательная цепочка после приёма тегов детей |
@@ -42,6 +43,50 @@ child_detectors и SAM-пару. Чтобы получить следующий 
 При загрузке старого workflow пустые новые виджеты child_tag_route/tag_enabled
 автоматически получают separate/true. Явные merge_to_parent и false сохраняются;
 тот же fallback действует при отправке графа, проверке и исполнении через API.
+
+## Как вычесть лицо из человека
+
+1. В **Region Tag Rules лица** выберите `child_tag_route = subtract_from_parent`.
+   Подключите `rules` к детектору `face`. Ему не нужны свои дочерние детекторы.
+2. Выход `detectors` лица подключите к `child_detectors` в **Region Tag Rules человека**.
+   Оставьте там `separate`, подключите `rules` к детектору `person`, а его `detectors`
+   к Tag Image / Regions или Tag Folder. На корне вычитание недопустимо.
+3. В Results Viewer выберите **person #0**, а не общий caption. Если тег убран,
+   видны собственные и итоговые теги и оценки детей. Текст для копирования в этом
+   случае берётся из `aggregate`. Через Inspect смотрите `results` после Merge Tag Sets.
+
+В [графе сравнения](../examples/comfyui_wdv3_child_subtraction.json) три ветки
+с общим изображением и WD. Выберите кадр с хорошо видимым лицом. Теги на своих
+картинках зависят от моделей. Для воспроизводимого теста без весов выполните:
+
+```powershell
+.venv/Scripts/python.exe -B -m audit.test_child_subtraction
+```
+
+Откройте `temp/child-subtraction/comparison.md` и три JSON рядом с ним.
+При своих тегах человека `shirt, blue_eyes, open_mouth` и тегах лица
+`blue_eyes, open_mouth, smile` ожидаются следующие итоги человека:
+
+| Режим | Теги человека |
+|---|---|
+| `separate` | `shirt, blue_eyes, open_mouth` |
+| `merge_to_parent` | `shirt, blue_eyes, open_mouth, smile` |
+| `subtract_from_parent` | `shirt` |
+
+Достаточно, чтобы тег прошёл фильтры ребёнка: его оценка не обязана быть выше
+родительской. У второго лица `blue_eyes` с оценкой 0,10 не проходит порог 0,35,
+поэтому у второго человека остаётся. Сопоставляются целые имена в пределах
+одной категории (`general` или `character`), без вычитания рейтингов.
+Если один ребёнок добавляет тег, а другой вычитает, вычитание выполняется последним
+перед `aggregate_operations` родителя. Каждый уровень использует итог **прямого**
+ребёнка: если глаза уже убрали тег у лица, лицо не вычитает его у человека.
+
+В `results_json` исходные теги — `detectors.person[0].general`, результат —
+`aggregate.general` той же записи. `route_history` содержит `receiver`, категорию,
+тег, `before` (оценка), `after` (`null`), снятые вклады и список `witnesses`
+с ключами и оценками детей. В Save Region Results включите `include_aggregate`
+и `include_history`. Из общего TXT тег не обязательно исчезает: он может прийти
+от лица, другого человека или полного кадра.
 
 ## Пиксели и результаты
 

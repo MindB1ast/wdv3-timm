@@ -1,0 +1,1227 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "type": "WDV3EnsembleExample",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            6,
+            12,
+            18
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "model_a",
+          "type": "WDV3_MODEL",
+          "links": [
+            1
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "model_b",
+          "type": "WDV3_MODEL",
+          "links": [
+            2
+          ],
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3EnsembleExample"
+      },
+      "widgets_values": [],
+      "title": "Тест без файлов · A сильнее на smile, B на hat"
+    },
+    {
+      "id": 2,
+      "type": "WDV3WDMember",
+      "pos": [
+        0,
+        210
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 1
+        },
+        {
+          "name": "previous_members",
+          "type": "WDV3_WD_MEMBERS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "members",
+          "type": "WDV3_WD_MEMBERS",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3WDMember"
+      },
+      "widgets_values": [
+        "A",
+        "all",
+        "",
+        1.0,
+        1
+      ],
+      "title": "A · smile 0.75, hat 0.25"
+    },
+    {
+      "id": 3,
+      "type": "WDV3WDMember",
+      "pos": [
+        0,
+        540
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 2
+        },
+        {
+          "name": "previous_members",
+          "type": "WDV3_WD_MEMBERS",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "members",
+          "type": "WDV3_WD_MEMBERS",
+          "links": [
+            4,
+            10,
+            16
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3WDMember"
+      },
+      "widgets_values": [
+        "B",
+        "all",
+        "",
+        1.0,
+        1
+      ],
+      "title": "B · smile 0.125, hat 0.875"
+    },
+    {
+      "id": 4,
+      "type": "WDV3ModelSchedule",
+      "pos": [
+        430,
+        0
+      ],
+      "size": [
+        340,
+        454
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "schedule",
+          "type": "WDV3_MODEL_SCHEDULE",
+          "links": [
+            5
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ModelSchedule"
+      },
+      "widgets_values": [
+        "sequential",
+        2,
+        1,
+        1,
+        1,
+        4,
+        2,
+        0,
+        0,
+        0,
+        0,
+        true
+      ],
+      "title": "Ресурсы · sequential"
+    },
+    {
+      "id": 5,
+      "type": "WDV3WDEnsemble",
+      "pos": [
+        830,
+        0
+      ],
+      "size": [
+        340,
+        262
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "members",
+          "type": "WDV3_WD_MEMBERS",
+          "link": 4
+        },
+        {
+          "name": "schedule",
+          "type": "WDV3_MODEL_SCHEDULE",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "links": [
+            7
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3WDEnsemble"
+      },
+      "widgets_values": [
+        "max",
+        "B",
+        "max",
+        "A",
+        "selected",
+        "A"
+      ],
+      "title": "До порогов · max"
+    },
+    {
+      "id": 6,
+      "type": "WDV3CollectEvidence",
+      "pos": [
+        1240,
+        0
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 6
+        },
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 7
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "links": [
+            8
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CollectEvidence"
+      },
+      "widgets_values": [],
+      "title": "Те же входы для A и B"
+    },
+    {
+      "id": 7,
+      "type": "WDV3ApplyFilters",
+      "pos": [
+        1240,
+        360
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": 8
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "links": [
+            9
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ApplyFilters"
+      },
+      "widgets_values": [],
+      "title": "Порог general 0.35"
+    },
+    {
+      "id": 8,
+      "type": "WDV3Inspect",
+      "pos": [
+        1660,
+        0
+      ],
+      "size": [
+        620,
+        810
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 9
+        },
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": null
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "link": null
+        },
+        {
+          "name": "tag_sets",
+          "type": "WDV3_TAG_SETS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "WDV3_REPORT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3Inspect"
+      },
+      "widgets_values": [],
+      "title": "Ожидается: hat 0.875, smile 0.75"
+    },
+    {
+      "id": 9,
+      "type": "WDV3ModelSchedule",
+      "pos": [
+        430,
+        940
+      ],
+      "size": [
+        340,
+        454
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "schedule",
+          "type": "WDV3_MODEL_SCHEDULE",
+          "links": [
+            11
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ModelSchedule"
+      },
+      "widgets_values": [
+        "parallel",
+        2,
+        1,
+        1,
+        1,
+        4,
+        2,
+        0,
+        0,
+        0,
+        0,
+        true
+      ],
+      "title": "Ресурсы · parallel"
+    },
+    {
+      "id": 10,
+      "type": "WDV3WDEnsemble",
+      "pos": [
+        830,
+        940
+      ],
+      "size": [
+        340,
+        262
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "members",
+          "type": "WDV3_WD_MEMBERS",
+          "link": 10
+        },
+        {
+          "name": "schedule",
+          "type": "WDV3_MODEL_SCHEDULE",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "links": [
+            13
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3WDEnsemble"
+      },
+      "widgets_values": [
+        "weighted_mean",
+        "B",
+        "max",
+        "A",
+        "selected",
+        "A"
+      ],
+      "title": "До порогов · weighted_mean"
+    },
+    {
+      "id": 11,
+      "type": "WDV3CollectEvidence",
+      "pos": [
+        1240,
+        940
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 12
+        },
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 13
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "links": [
+            14
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CollectEvidence"
+      },
+      "widgets_values": [],
+      "title": "Те же входы для A и B"
+    },
+    {
+      "id": 12,
+      "type": "WDV3ApplyFilters",
+      "pos": [
+        1240,
+        1300
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": 14
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "links": [
+            15
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ApplyFilters"
+      },
+      "widgets_values": [],
+      "title": "Порог general 0.35"
+    },
+    {
+      "id": 13,
+      "type": "WDV3Inspect",
+      "pos": [
+        1660,
+        940
+      ],
+      "size": [
+        620,
+        810
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 15
+        },
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": null
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "link": null
+        },
+        {
+          "name": "tag_sets",
+          "type": "WDV3_TAG_SETS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "WDV3_REPORT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3Inspect"
+      },
+      "widgets_values": [],
+      "title": "Ожидается: hat 0.5625, smile 0.4375"
+    },
+    {
+      "id": 14,
+      "type": "WDV3ModelSchedule",
+      "pos": [
+        430,
+        1880
+      ],
+      "size": [
+        340,
+        454
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "schedule",
+          "type": "WDV3_MODEL_SCHEDULE",
+          "links": [
+            17
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ModelSchedule"
+      },
+      "widgets_values": [
+        "auto",
+        2,
+        1,
+        1,
+        1,
+        4,
+        2,
+        0,
+        0,
+        0,
+        0,
+        true
+      ],
+      "title": "Ресурсы · auto"
+    },
+    {
+      "id": 15,
+      "type": "WDV3WDEnsemble",
+      "pos": [
+        830,
+        1880
+      ],
+      "size": [
+        340,
+        262
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "members",
+          "type": "WDV3_WD_MEMBERS",
+          "link": 16
+        },
+        {
+          "name": "schedule",
+          "type": "WDV3_MODEL_SCHEDULE",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "links": [
+            19
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3WDEnsemble"
+      },
+      "widgets_values": [
+        "selected",
+        "B",
+        "max",
+        "A",
+        "selected",
+        "A"
+      ],
+      "title": "До порогов · selected"
+    },
+    {
+      "id": 16,
+      "type": "WDV3CollectEvidence",
+      "pos": [
+        1240,
+        1880
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 18
+        },
+        {
+          "name": "wd_model",
+          "type": "WDV3_MODEL",
+          "link": 19
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sam_model",
+          "type": "WDV3_SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "links": [
+            20
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3CollectEvidence"
+      },
+      "widgets_values": [],
+      "title": "Те же входы для A и B"
+    },
+    {
+      "id": 17,
+      "type": "WDV3ApplyFilters",
+      "pos": [
+        1240,
+        2240
+      ],
+      "size": [
+        340,
+        120
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": 20
+        },
+        {
+          "name": "options",
+          "type": "WDV3_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "detectors",
+          "type": "WDV3_DETECTORS",
+          "link": null
+        },
+        {
+          "name": "sources",
+          "type": "WDV3_SAM_SOURCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "links": [
+            21
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "results_json",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3ApplyFilters"
+      },
+      "widgets_values": [],
+      "title": "Порог general 0.35"
+    },
+    {
+      "id": 18,
+      "type": "WDV3Inspect",
+      "pos": [
+        1660,
+        1880
+      ],
+      "size": [
+        620,
+        810
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "results",
+          "type": "WDV3_RESULTS",
+          "link": 21
+        },
+        {
+          "name": "evidence",
+          "type": "WDV3_EVIDENCE",
+          "link": null
+        },
+        {
+          "name": "regions",
+          "type": "WDV3_REGIONS",
+          "link": null
+        },
+        {
+          "name": "tag_sets",
+          "type": "WDV3_TAG_SETS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "WDV3_REPORT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "WDV3Inspect"
+      },
+      "widgets_values": [],
+      "title": "Ожидается: только hat 0.875 от B"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      1,
+      2,
+      0,
+      "WDV3_MODEL"
+    ],
+    [
+      2,
+      1,
+      2,
+      3,
+      0,
+      "WDV3_MODEL"
+    ],
+    [
+      3,
+      2,
+      0,
+      3,
+      1,
+      "WDV3_WD_MEMBERS"
+    ],
+    [
+      4,
+      3,
+      0,
+      5,
+      0,
+      "WDV3_WD_MEMBERS"
+    ],
+    [
+      5,
+      4,
+      0,
+      5,
+      1,
+      "WDV3_MODEL_SCHEDULE"
+    ],
+    [
+      6,
+      1,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      7,
+      5,
+      0,
+      6,
+      1,
+      "WDV3_MODEL"
+    ],
+    [
+      8,
+      6,
+      0,
+      7,
+      0,
+      "WDV3_EVIDENCE"
+    ],
+    [
+      9,
+      7,
+      0,
+      8,
+      0,
+      "WDV3_RESULTS"
+    ],
+    [
+      10,
+      3,
+      0,
+      10,
+      0,
+      "WDV3_WD_MEMBERS"
+    ],
+    [
+      11,
+      9,
+      0,
+      10,
+      1,
+      "WDV3_MODEL_SCHEDULE"
+    ],
+    [
+      12,
+      1,
+      0,
+      11,
+      0,
+      "IMAGE"
+    ],
+    [
+      13,
+      10,
+      0,
+      11,
+      1,
+      "WDV3_MODEL"
+    ],
+    [
+      14,
+      11,
+      0,
+      12,
+      0,
+      "WDV3_EVIDENCE"
+    ],
+    [
+      15,
+      12,
+      0,
+      13,
+      0,
+      "WDV3_RESULTS"
+    ],
+    [
+      16,
+      3,
+      0,
+      15,
+      0,
+      "WDV3_WD_MEMBERS"
+    ],
+    [
+      17,
+      14,
+      0,
+      15,
+      1,
+      "WDV3_MODEL_SCHEDULE"
+    ],
+    [
+      18,
+      1,
+      0,
+      16,
+      0,
+      "IMAGE"
+    ],
+    [
+      19,
+      15,
+      0,
+      16,
+      1,
+      "WDV3_MODEL"
+    ],
+    [
+      20,
+      16,
+      0,
+      17,
+      0,
+      "WDV3_EVIDENCE"
+    ],
+    [
+      21,
+      17,
+      0,
+      18,
+      0,
+      "WDV3_RESULTS"
+    ]
+  ],
+  "groups": [
+    {
+      "title": "sequential · max → hat 0.875, smile 0.75 · откройте «Ансамбль WD» в Inspect",
+      "bounding": [
+        405,
+        -50,
+        1910,
+        890
+      ],
+      "color": "#356381"
+    },
+    {
+      "title": "parallel · weighted_mean → hat 0.5625, smile 0.4375 · откройте «Ансамбль WD» в Inspect",
+      "bounding": [
+        405,
+        890,
+        1910,
+        890
+      ],
+      "color": "#356381"
+    },
+    {
+      "title": "auto · selected → только hat 0.875 от B · откройте «Ансамбль WD» в Inspect",
+      "bounding": [
+        405,
+        1830,
+        1910,
+        890
+      ],
+      "color": "#356381"
+    }
+  ],
+  "config": {},
+  "version": 0.4,
+  "extra": {
+    "ds": {
+      "scale": 0.45,
+      "offset": [
+        60,
+        100
+      ]
+    }
+  },
+  "last_node_id": 18,
+  "last_link_id": 21
+}
