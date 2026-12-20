@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
+from .region_window import pixel_box, region_window
 from .sam_config import RegionViewConfig
 from .mask_ops import Mask, mask_bbox, mask_digest
 from .types import PathInput, RegionGeometry, RegionViewMetadata
@@ -89,37 +90,13 @@ def dilate_rectangle(mask: Mask, px: int, py: int) -> Mask:
     return counts > 0
 
 
-def pixel_box(box):
-    """Cover fractional detector coordinates without modifying the saved bbox."""
-    x, y, right, bottom = box
-    return [math.floor(x), math.floor(y), math.ceil(right), math.ceil(bottom)]
-
-
-def _axis(start, end, size, config):
-    length = end - start
-    amount = config.padding_value
-    if config.padding_unit == 'percent':
-        amount = length * amount / 100
-    elif config.padding_unit == 'fraction':
-        amount *= length
-    if not math.isfinite(amount):
-        raise ValueError('WD padding too large')
-    pad = math.ceil(amount)
-    if config.edge_policy == 'clip':
-        return pad, max(0, start-pad), min(size, end+pad)
-    desired = length + 2*pad
-    slack = size - desired
-    origin = min(max(start-pad, min(0, slack)), max(0, slack))
-    return pad, origin, origin + desired
-
-
 def prepare_region_view(image: Image.Image, geometry: RegionGeometry,
                         config: RegionViewConfig, mask: Mask | None = None
                         ) -> tuple[Image.Image, RegionViewMetadata]:
     """Select pixels; does not mutate geometry/mask or resize for any model."""
     if image.mode != "RGB" or list(image.size) != geometry["image_size"]:
         raise ValueError("RGB frame must match canonical geometry")
-    x1, y1, x2, y2 = geometry["bbox"]
+    x1, y1, x2, y2 = pixel_box(geometry["bbox"])
     width, height = image.size
     if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
         raise ValueError("bbox outside canonical frame")
@@ -128,12 +105,7 @@ def prepare_region_view(image: Image.Image, geometry: RegionGeometry,
             raise ValueError("Mask and bbox disagree")
     if config.mode == "mask" and mask is None:
         raise ValueError("mask mode requires an original mask")
-    px, left, right = _axis(x1, x2, width, config)
-    py, top, bottom = _axis(y1, y2, height, config)
-    size = (right-left, bottom-top)
-    if config.edge_policy == 'redistribute' and (max(size) > 16384 or math.prod(size) > 16777216):
-        raise ValueError(f'WD input too large: {size}, максимум 16384 по оси и 16777216 пикселей')
-    crop_bbox = [max(0, left), max(0, top), min(width, right), min(height, bottom)]
+    (left, top, right, bottom), crop_bbox, size, (px, py) = region_window(geometry['bbox'], image.size, config)
     a, b, c, d = crop_bbox
     crop = image.crop((a, b, c, d))
     if config.mode == "mask" and mask is not None:

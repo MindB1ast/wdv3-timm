@@ -121,7 +121,8 @@ def segment_frames(frames, settings, sources, batch_size=1, progress=None, *, wo
                 for geometry in record['regions']:
                     mask_path=resolve_asset(directory,geometry['mask_path'])
                     mask=read_mask(mask_path,tuple(by_image[record['image_id']]['size']))
-                    rows.append(dict(bbox=geometry['bbox'],segmentation_score=geometry['segmentation_score'],mask=mask))
+                    metadata={k:v for k,v in geometry.items() if k not in ('bbox','segmentation_score','mask_path')}
+                    rows.append(dict(metadata,bbox=geometry['bbox'],segmentation_score=geometry['segmentation_score'],mask=mask))
                     mask_path.unlink()
                 by_image[record['image_id']]['regions'][record['source_id']]=rows
             output.extend(by_image[row['image_id']] for row in images)
@@ -194,7 +195,18 @@ def scan_folder(directory, recursive, start, limit):
 def tag_folder(files, runtime, options, *, detectors=None, sam_settings=None, sources=None,
                sam_batch_size=1, output_directory=None, save_txt=False, save_json=False,
                overwrite=False, progress=None, postprocessing=None, snapshot=None, save_settings=None, report=None,
-               package_images=None):
+               package_images=None, cancel=None, hooks=None, runner_factory=None, status_callback=None):
+    from .comfy_staged_folder import staged_settings, run_staged_folder
+    if staged_settings(files, runtime, options, detectors=detectors,
+                       sam_model=sam_settings, sources=sources) is not None:
+        return run_staged_folder(
+            files, runtime, options, detectors=detectors, sam_model=sam_settings,
+            sources=sources, sam_batch_size=sam_batch_size,
+            output_directory=output_directory, save_txt=save_txt, save_json=save_json,
+            overwrite=overwrite, progress=progress, postprocessing=postprocessing,
+            snapshot=snapshot, save_settings=save_settings, report=report,
+            package_images=package_images, cancel=cancel, hooks=hooks,
+            runner_factory=runner_factory, status_callback=status_callback)
     from .Scripts import result_files
     settings = result_files.save_settings(save_settings, overwrite=overwrite, txt=save_txt, json=save_json)
     from .Scripts.tag_postprocessing import validate_chain, apply_chain

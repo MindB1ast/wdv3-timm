@@ -1,10 +1,16 @@
 // Serialized widget order in Tagging Settings; append new settings only.
-const defaults=[.35,.75,2,8,true,true,"","","","",", ",1];
+const defaults=[.35,.75,2,8,true,true,"","","","",", ",1,"reuse","","",true,"frame",768,4608,0.25];
 
 export function migrateTaggerOptions(graph) {
     if(!Array.isArray(graph?.nodes)||!Array.isArray(graph.links))return;
     let nodeId=Math.max(Number(graph.last_node_id)||0,...graph.nodes.map(n=>Number(n.id)||0));
     let linkId=Math.max(Number(graph.last_link_id)||0,...graph.links.map(l=>Number(l[0])||0));
+    for(const node of graph.nodes) {
+        if(node?.type!=="WDV3Options"||!Array.isArray(node.widgets_values))continue;
+        const values=node.widgets_values;
+        if(values.length===12)values.push("reuse","","",true);
+        if(values.length===16)values.push("frame",768,4608,0.25);
+    }
     for(const tagger of [...graph.nodes]) {
         const collecting=tagger.type==="WDV3CollectEvidence";
         if((!collecting&&tagger.type!=="WDV3Tagger")||!Array.isArray(tagger.widgets_values)||tagger.widgets_values.length<(collecting?1:8))continue;

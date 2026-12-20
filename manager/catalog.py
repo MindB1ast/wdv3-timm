@@ -12,7 +12,13 @@ from PIL import Image, ImageOps
 
 from Scripts.tag_names import canonical_tag
 
-SCHEMA = """
+from .migrations import (
+    JOURNAL, OPTIMIZER, OPTIMIZER_ACTIVATION, OPTIMIZER_DATA, OPTIMIZER_EVALUATION,
+    OPTIMIZER_MEMORY, PROVENANCE,
+)
+
+SCHEMA = (
+    """
 BEGIN IMMEDIATE;
 CREATE TABLE roots(id INTEGER PRIMARY KEY,path TEXT UNIQUE,ro INTEGER,issues TEXT DEFAULT '[]');
 CREATE TABLE images(id INTEGER PRIMARY KEY,root INTEGER REFERENCES roots,path TEXT,digest TEXT,
@@ -27,9 +33,19 @@ CREATE INDEX names ON tags(tag,version);
 CREATE INDEX scopes ON tags(version,source,tag);
 CREATE TABLE writes(id INTEGER PRIMARY KEY,image INTEGER,version INTEGER,target TEXT,before_hash TEXT,
  after_hash TEXT,status TEXT);
-PRAGMA user_version=1;
+"""
+    + PROVENANCE
+    + JOURNAL
+    + OPTIMIZER
+    + "\n".join(statement + ";" for statement in OPTIMIZER_DATA)
+    + "\n".join(statement + ";" for statement in OPTIMIZER_EVALUATION)
+    + "\n".join(statement + ";" for statement in OPTIMIZER_MEMORY)
+    + "\n".join(statement + ";" for statement in OPTIMIZER_ACTIVATION)
+    + """
+PRAGMA user_version=8;
 COMMIT;
 """
+)
 FORMATS = {".png", ".jpeg", ".jpg", ".webp", ".bmp"}
 
 
@@ -92,6 +108,8 @@ def revision(
     batch=None,
     activate=True,
     author="local",
+    trace=None,
+    restored=None,
 ):
     vid = db.execute(
         """INSERT INTO versions(image,parent,kind,scope,author,state,batch)
@@ -114,6 +132,9 @@ def revision(
                 for tag in region["tags"]
             ),
         )
+    from .lineage import register
+
+    register(db, vid, parent, kind, scope, state, trace, restored)
     if activate:
         db.execute("UPDATE images SET head=?,stamp=stamp+1 WHERE id=?", (vid, image))
     return vid
@@ -130,7 +151,7 @@ class Catalog:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if not version and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
                 db.executescript(SCHEMA)
-            elif version != 1:
+            elif version != 8:
                 raise ValueError("Неизвестная версия каталога")
             db.execute("PRAGMA journal_mode=WAL")
 

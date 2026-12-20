@@ -1,0 +1,307 @@
+{
+ "base": "python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf",
+ "cuda": "12.6",
+ "native_libs": {
+  "packages": [
+   "libgl1",
+   "libglvnd0",
+   "libglx0|libglx-mesa0",
+   "libglib2.0-0|libglib2.0-0t64",
+   "libgomp1"
+  ],
+  "sha256sums_file": "SHA256SUMS",
+  "source": "local .deb bundle prepared on the Linux host from a Debian snapshot; verified against bundle SHA256SUMS at assembly and build"
+ },
+ "python": "3.11",
+ "schema": "pod-cuda-linux-lock-v1",
+ "wheels": {
+  "annotated-doc==0.0.7": [
+   "annotated_doc-0.0.7-py3-none-any.whl",
+   "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6"
+  ],
+  "annotated-types==0.8.0": [
+   "annotated_types-0.8.0-py3-none-any.whl",
+   "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"
+  ],
+  "anyio==4.16.0": [
+   "anyio-4.16.0-py3-none-any.whl",
+   "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026"
+  ],
+  "certifi==2025.8.3": [
+   "certifi-2025.8.3-py3-none-any.whl",
+   "f6c12493cfb1b06ba2ff328595af9350c65d6644968e5d3a2ffd78699af217a5"
+  ],
+  "charset-normalizer==3.4.3": [
+   "charset_normalizer-3.4.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+   "0e78314bdc32fa80696f72fa16dc61168fda4d6a0c014e0380f9d02f0e5d8a07"
+  ],
+  "click==8.5.1": [
+   "click-8.5.1-py3-none-any.whl",
+   "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37"
+  ],
+  "contourpy==1.3.3": [
+   "contourpy-1.3.3-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "51e79c1f7470158e838808d4a996fa9bac72c498e93d8ebe5119bc1e6becb0db"
+  ],
+  "cycler==0.12.1": [
+   "cycler-0.12.1-py3-none-any.whl",
+   "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30"
+  ],
+  "docstring-parser==0.17.0": [
+   "docstring_parser-0.17.0-py3-none-any.whl",
+   "cf2569abd23dce8099b300f9b4fa8191e9582dda731fd533daf54c4551658708"
+  ],
+  "fastapi==0.168.1": [
+   "fastapi-0.168.1-py3-none-any.whl",
+   "8d1c9698383b146ec270dbe27d117371d899e0976f703e2b4c404eadc0308e3e"
+  ],
+  "filelock==3.19.1": [
+   "filelock-3.19.1-py3-none-any.whl",
+   "d38e30481def20772f5baf097c122c3babc4fcdb7e14e57049eb9d88c6dc017d"
+  ],
+  "fonttools==4.59.2": [
+   "fonttools-4.59.2-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "c52694eae5d652361d59ecdb5a2246bff7cff13b6367a12da8499e9df56d148d"
+  ],
+  "fsspec==2025.9.0": [
+   "fsspec-2025.9.0-py3-none-any.whl",
+   "530dc2a2af60a414a832059574df4a6e10cce927f6f4a78209390fe38955cfb7"
+  ],
+  "h11==0.16.0": [
+   "h11-0.16.0-py3-none-any.whl",
+   "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86"
+  ],
+  "hf-xet==1.1.9": [
+   "hf_xet-1.1.9-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "a4c5a840c2c4e6ec875ed13703a60e3523bc7f48031dfd750923b2a4d1a5fc3c"
+  ],
+  "huggingface-hub==0.34.4": [
+   "huggingface_hub-0.34.4-py3-none-any.whl",
+   "9b365d781739c93ff90c359844221beef048403f1bc1f1c123c191257c3c890a"
+  ],
+  "idna==3.10": [
+   "idna-3.10-py3-none-any.whl",
+   "946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3"
+  ],
+  "jinja2==3.1.6": [
+   "jinja2-3.1.6-py3-none-any.whl",
+   "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67"
+  ],
+  "kiwisolver==1.4.9": [
+   "kiwisolver-1.4.9-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "dc1ae486f9abcef254b5618dfb4113dd49f94c68e3e027d03cf0143f3f772b61"
+  ],
+  "markupsafe==3.0.2": [
+   "MarkupSafe-3.0.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "a123e330ef0853c6e822384873bef7507557d8e4a082961e1defa947aa59ba84"
+  ],
+  "matplotlib==3.10.6": [
+   "matplotlib-3.10.6-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "942a8de2b5bfff1de31d95722f702e2966b8a7e31f4e68f7cd963c7cd8861cf6"
+  ],
+  "mpmath==1.3.0": [
+   "mpmath-1.3.0-py3-none-any.whl",
+   "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c"
+  ],
+  "networkx==3.5": [
+   "networkx-3.5-py3-none-any.whl",
+   "0030d386a9a06dee3565298b4a734b68589749a544acbb6c412dc9e2489ec6ec"
+  ],
+  "numpy==2.2.6": [
+   "numpy-2.2.6-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "ba10f8411898fc418a521833e014a77d3ca01c15b0c6cdcce6a0d2897e6dbbdf"
+  ],
+  "nvidia-cublas-cu12==12.6.4.1": [
+   "nvidia_cublas_cu12-12.6.4.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "08ed2686e9875d01b58e3cb379c6896df8e76c75e0d4a7f7dace3d7b6d9ef8eb"
+  ],
+  "nvidia-cuda-cupti-cu12==12.6.80": [
+   "nvidia_cuda_cupti_cu12-12.6.80-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "6768bad6cab4f19e8292125e5f1ac8aa7d1718704012a0e3272a6f61c4bce132"
+  ],
+  "nvidia-cuda-nvrtc-cu12==12.6.77": [
+   "nvidia_cuda_nvrtc_cu12-12.6.77-py3-none-manylinux2014_x86_64.whl",
+   "35b0cc6ee3a9636d5409133e79273ce1f3fd087abb0532d2d2e8fff1fe9efc53"
+  ],
+  "nvidia-cuda-runtime-cu12==12.6.77": [
+   "nvidia_cuda_runtime_cu12-12.6.77-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "ba3b56a4f896141e25e19ab287cd71e52a6a0f4b29d0d31609f60e3b4d5219b7"
+  ],
+  "nvidia-cudnn-cu12==9.5.1.17": [
+   "nvidia_cudnn_cu12-9.5.1.17-py3-none-manylinux_2_28_x86_64.whl",
+   "30ac3869f6db17d170e0e556dd6cc5eee02647abc31ca856634d5a40f82c15b2"
+  ],
+  "nvidia-cufft-cu12==11.3.0.4": [
+   "nvidia_cufft_cu12-11.3.0.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "ccba62eb9cef5559abd5e0d54ceed2d9934030f51163df018532142a8ec533e5"
+  ],
+  "nvidia-cufile-cu12==1.11.1.6": [
+   "nvidia_cufile_cu12-1.11.1.6-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "cc23469d1c7e52ce6c1d55253273d32c565dd22068647f3aa59b3c6b005bf159"
+  ],
+  "nvidia-curand-cu12==10.3.7.77": [
+   "nvidia_curand_cu12-10.3.7.77-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "a42cd1344297f70b9e39a1e4f467a4e1c10f1da54ff7a85c12197f6c652c8bdf"
+  ],
+  "nvidia-cusolver-cu12==11.7.1.2": [
+   "nvidia_cusolver_cu12-11.7.1.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "e9e49843a7707e42022babb9bcfa33c29857a93b88020c4e4434656a655b698c"
+  ],
+  "nvidia-cusparse-cu12==12.5.4.2": [
+   "nvidia_cusparse_cu12-12.5.4.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "7556d9eca156e18184b94947ade0fba5bb47d69cec46bf8660fd2c71a4b48b73"
+  ],
+  "nvidia-cusparselt-cu12==0.6.3": [
+   "nvidia_cusparselt_cu12-0.6.3-py3-none-manylinux2014_x86_64.whl",
+   "e5c8a26c36445dd2e6812f1177978a24e2d37cacce7e090f297a688d1ec44f46"
+  ],
+  "nvidia-nccl-cu12==2.26.2": [
+   "nvidia_nccl_cu12-2.26.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "694cf3879a206553cc9d7dbda76b13efaf610fdb70a50cba303de1b0d1530ac6"
+  ],
+  "nvidia-nvjitlink-cu12==12.6.85": [
+   "nvidia_nvjitlink_cu12-12.6.85-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+   "eedc36df9e88b682efe4309aa16b5b4e78c2407eac59e8c10a6a47535164369a"
+  ],
+  "nvidia-nvtx-cu12==12.6.77": [
+   "nvidia_nvtx_cu12-12.6.77-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "b90bed3df379fa79afbd21be8e04a0314336b8ae16768b58f2d34cb1d04cd7d2"
+  ],
+  "opencv-python==4.12.0.88": [
+   "opencv_python-4.12.0.88-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "092c16da4c5a163a818f120c22c5e4a2f96e0db4f24e659c701f1fe629a690f9"
+  ],
+  "opentelemetry-api==1.46.1": [
+   "opentelemetry_api-1.46.1-py3-none-any.whl",
+   "d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5"
+  ],
+  "packaging==25.0": [
+   "packaging-25.0-py3-none-any.whl",
+   "29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484"
+  ],
+  "pandas==2.3.2": [
+   "pandas-2.3.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "1d81573b3f7db40d020983f78721e9bfc425f411e616ef019a10ebf597aedb2e"
+  ],
+  "pillow==11.3.0": [
+   "pillow-11.3.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "106064daa23a745510dabce1d84f29137a37224831d88eb4ce94bb187b1d7e5f"
+  ],
+  "polars==1.32.3": [
+   "polars-1.32.3-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "c9a9b9668ef310e5a77a7e7daa9c753874779c8da52e93f654bfd7953eb4b60b"
+  ],
+  "psutil==7.0.0": [
+   "psutil-7.0.0-cp36-abi3-manylinux_2_12_x86_64.manylinux2010_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "4b1388a4f6875d7e2aff5c4ca1cc16c545ed41dd8bb596cefea80111db353a34"
+  ],
+  "py-cpuinfo==9.0.0": [
+   "py_cpuinfo-9.0.0-py3-none-any.whl",
+   "859625bc251f64e21f077d099d4162689c762b5d6a4c3c97553d56241c9674d5"
+  ],
+  "pydantic-core==2.50.5": [
+   "pydantic_core-2.50.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "488319076ec92908b91fc6265ce761f1d78748f69f85518564fd16bf333e1b70"
+  ],
+  "pydantic==2.14.4": [
+   "pydantic-2.14.4-py3-none-any.whl",
+   "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc"
+  ],
+  "pyparsing==3.2.3": [
+   "pyparsing-3.2.3-py3-none-any.whl",
+   "a749938e02d6fd0b59b356ca504a24982314bb090c383e3cf201c95ef7e2bfcf"
+  ],
+  "python-dateutil==2.9.0.post0": [
+   "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+   "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427"
+  ],
+  "pytz==2025.2": [
+   "pytz-2025.2-py2.py3-none-any.whl",
+   "5ddf76296dd8c44c26eb8f4b6f35488f3ccbf6fbbd7adee0b7262d43f0ec2f00"
+  ],
+  "pyyaml==6.0.2": [
+   "PyYAML-6.0.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "3ad2a3decf9aaba3d29c8f537ac4b243e36bef957511b4766cb0057d32b0be85"
+  ],
+  "requests==2.32.5": [
+   "requests-2.32.5-py3-none-any.whl",
+   "2462f94637a34fd532264295e186976db0f5d453d1cdd31473c85a6a161affb6"
+  ],
+  "safetensors==0.6.2": [
+   "safetensors-0.6.2-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "8045db2c872db8f4cbe3faa0495932d89c38c899c603f21e9b6486951a5ecb8f"
+  ],
+  "scipy==1.16.1": [
+   "scipy-1.16.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "adccd93a2fa937a27aae826d33e3bfa5edf9aa672376a4852d23a7cd67a2e5b7"
+  ],
+  "setuptools==80.9.0": [
+   "setuptools-80.9.0-py3-none-any.whl",
+   "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922"
+  ],
+  "simple-parsing==0.1.7": [
+   "simple_parsing-0.1.7-py3-none-any.whl",
+   "5276e6c90c157362dd0173d1eecebe58361a66b457129cc9bba13b78a4e85092"
+  ],
+  "six==1.17.0": [
+   "six-1.17.0-py2.py3-none-any.whl",
+   "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+  ],
+  "starlette==1.10.0": [
+   "starlette-1.10.0-py3-none-any.whl",
+   "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4"
+  ],
+  "sympy==1.14.0": [
+   "sympy-1.14.0-py3-none-any.whl",
+   "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5"
+  ],
+  "timm==1.0.19": [
+   "timm-1.0.19-py3-none-any.whl",
+   "c07b56c32f3d3226c656f75c1b5479c08eb34eefed927c82fd8751a852f47931"
+  ],
+  "torch==2.7.1+cu126": [
+   "torch-2.7.1+cu126-cp311-cp311-manylinux_2_28_x86_64.whl",
+   "e1a8465165708c2e2e90786ade8a3e1b1d01eca1f022792cd397caad9d8c21bc"
+  ],
+  "torchvision==0.22.1+cu126": [
+   "torchvision-0.22.1+cu126-cp311-cp311-manylinux_2_28_x86_64.whl",
+   "b49a0e0c10680e8ee8cb703227640a4b6376d5a285fe73b3254f304707cd8d2f"
+  ],
+  "tqdm==4.67.1": [
+   "tqdm-4.67.1-py3-none-any.whl",
+   "26445eca388f82e72884e0d580d5464cd801a3ea01e63e5601bdff9ba6a48de2"
+  ],
+  "triton==3.3.1": [
+   "triton-3.3.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "b31e3aa26f8cb3cc5bf4e187bf737cbacf17311e1112b781d4a059353dfd731b"
+  ],
+  "typing-extensions==4.16.0": [
+   "typing_extensions-4.16.0-py3-none-any.whl",
+   "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+  ],
+  "typing-inspection==0.4.5": [
+   "typing_inspection-0.4.5-py3-none-any.whl",
+   "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39"
+  ],
+  "tzdata==2025.2": [
+   "tzdata-2025.2-py2.py3-none-any.whl",
+   "1a403fada01ff9221ca8044d701868fa132215d84beb92242d9acd2147f667a8"
+  ],
+  "ultralytics-thop==2.0.16": [
+   "ultralytics_thop-2.0.16-py3-none-any.whl",
+   "772a71dfb706fe817bd662a6751a23693efa066938f58ea57772df14617818fe"
+  ],
+  "ultralytics==8.3.190": [
+   "ultralytics-8.3.190-py3-none-any.whl",
+   "387ce2782b9c320db82f08af0dfebfd24e519d2531d0f986e0c940cda6bccb8d"
+  ],
+  "urllib3==2.6.3": [
+   "urllib3-2.6.3-py3-none-any.whl",
+   "bf272323e553dfb2e87d9bfd225ca7b0f467b919d7bbd355436d3fd37cb0acd4"
+  ],
+  "uvicorn==0.58.0": [
+   "uvicorn-0.58.0-py3-none-any.whl",
+   "438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e"
+  ]
+ }
+}

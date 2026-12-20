@@ -39,6 +39,9 @@ class WorkflowCase(unittest.TestCase):
                 if kind == 'WDV3RegionRules' and len(values) < len(widgets):
                     self.assertEqual(widgets[len(values):], ['wd_view_enabled','padding_unit','padding_value','background_color'])
                     widgets = widgets[:len(values)]
+                if kind == 'WDV3Options' and len(values) < len(widgets):
+                    self.assertEqual(widgets[len(values):], ['schedule','reserve_mib','tree_limit_mib','poll_seconds'])
+                    values += ['frame', 768, 4608, 0.25]
                 inputs = dict(zip(widgets, values, strict=True))
                 for index, slot in enumerate(node['inputs']):
                     if slot['link'] is not None:

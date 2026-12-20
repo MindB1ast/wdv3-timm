@@ -124,7 +124,15 @@ class WDTaggingOptions(io.ComfyNode):
                     string_input('cache_refresh',default='',optional=True,display_name='refresh_selection',
                         tooltip='Только для refresh: имена детекторов или стадии через запятую. Пусто — всё. Для изменения фильтров используйте reuse.'),
                     io.Boolean.Input('low_memory_mode',default=True,optional=True,
-                        tooltip='Включено: освобождает веса WD из RAM перед запуском SAM и загружает их снова только при необходимости. Уменьшает пиковый расход памяти, но может замедлить обработку. Выключено: оставляет веса WD в RAM, чтобы не загружать их повторно; памяти должно хватать на WD и SAM одновременно. SAM в обоих режимах работает в отдельном процессе. Результаты в кэше не меняются.')],
+                        tooltip='Включено: освобождает веса WD из RAM перед запуском SAM и загружает их снова только при необходимости. Уменьшает пиковый расход памяти, но может замедлить обработку. Выключено: оставляет веса WD в RAM, чтобы не загружать их повторно; памяти должно хватать на WD и SAM одновременно. SAM в обоих режимах работает в отдельном процессе. Результаты в кэше не меняются.'),
+                    io.Combo.Input('schedule', options=['frame','staged_cpu'], default='frame', optional=True,
+                        tooltip='frame — прежний покадровый путь. staged_cpu — Low RAM по моделям для Tag Folder с постоянным хранилищем (.wdv3): одна тяжёлая модель за раз в отдельном процессе, лимиты системной RAM и отчёт по стадиям. Требует low_memory_mode=true и cache_mode reuse/reuse_only/refresh (не off); cache_dataset_root для Tag Folder можно оставить пустым. Это управление системной RAM, а не VRAM; --lowvram не контролирует CPU-путь.'),
+                    io.Int.Input('reserve_mib', default=768, min=0, max=65536, optional=True,
+                        tooltip='staged_cpu: минимальный резерв доступной физической системной RAM в МиБ (1 МиБ = 1048576 байт). Проверяется до старта и во время работы; при нехватке стадия останавливается. Не VRAM и не настройка low_memory_mode.'),
+                    io.Int.Input('tree_limit_mib', default=4608, min=1, max=131072, optional=True,
+                        tooltip='staged_cpu: максимум памяти дерева процессов одной тяжёлой стадии в МиБ (1 МиБ = 1048576 байт). На Windows лимит по private, на Linux по RSS; пики и методика видны в отчёте. Не VRAM.'),
+                    io.Float.Input('poll_seconds', default=0.25, min=0.01, max=60.0, step=0.01, optional=True,
+                        tooltip='staged_cpu: интервал опроса монитора памяти в секундах. Меньше — чаще проверка; выборочный мониторинг не гарантирует жёсткий потолок при мгновенном пике между сэмплами. Не VRAM.')],
             outputs=[OPTIONS.Output("options",
                         tooltip='Глобальные настройки тегирования. Подключите к options у Tag Image / Regions, Tag Folder, Collect Evidence или Apply Filters; также можно сохранить через Save Pipeline Config.')])
 
@@ -502,13 +510,31 @@ class WDTagFolder(io.ComfyNode):
                 sam_batch_size=sam_batch_size, save_txt=save_txt, save_json=save_json, save_settings=save_settings)
         from .Scripts.result_package import ResultPackage, SCHEMA_VERSION
         images, report = [], []
+
+        def staged_status(event):
+            try:
+                from server import PromptServer
+                server = getattr(PromptServer, 'instance', None)
+                node_id = getattr(cls.hidden, 'unique_id', None)
+                if server is not None and node_id is not None:
+                    server.send_sync('wdv3_staged_status',
+                                     {'node_id': str(node_id), 'event': event})
+            except Exception:
+                pass
+
         tags, details = tag_folder(files, wd_model, options, detectors=detectors, sam_settings=sam_model if sources else None,
             package_images=images, save_settings=save_settings, report=report,
             sources=sources, sam_batch_size=sam_batch_size, output_directory=output_directory, snapshot=snapshot,
-            save_txt=save_txt, save_json=save_json, overwrite=overwrite, progress=progress, postprocessing=postprocessing)
+            save_txt=save_txt, save_json=save_json, overwrite=overwrite, progress=progress, postprocessing=postprocessing,
+            status_callback=staged_status)
         package = ResultPackage.from_json(json.dumps(dict(schema_version=SCHEMA_VERSION, images=images),
                                                      ensure_ascii=False, separators=(",", ":"), sort_keys=True))
-        return io.NodeOutput(tags, details, package, ui={"text": [json.dumps(report, ensure_ascii=False)]})
+        ui = {"text": [json.dumps(report, ensure_ascii=False)]}
+        staged = next((row for row in report if isinstance(row, dict)
+                       and row.get('kind') == 'staged_cpu'), None)
+        if staged is not None:
+            ui["wdv3_staged"] = [staged]
+        return io.NodeOutput(tags, details, package, ui=ui)
 
 
 class WDSaveResult(io.ComfyNode):
@@ -817,6 +843,8 @@ from .comfy_pipeline_nodes import NODE_CLASSES as PIPELINE_CLASSES
 NODE_CLASSES += PIPELINE_CLASSES
 from .comfy_persistent_nodes import NODE_CLASSES as DATASET_CLASSES
 NODE_CLASSES += DATASET_CLASSES
+from .comfy_optimizer_nodes import NODE_CLASSES as PROFILE_CLASSES
+NODE_CLASSES += PROFILE_CLASSES
 from .comfy_rule_nodes import NODE_CLASSES as RULE_CLASSES
 NODE_CLASSES += RULE_CLASSES
 from .comfy_ensemble_nodes import NODE_CLASSES as ENSEMBLE_CLASSES

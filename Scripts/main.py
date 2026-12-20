@@ -139,6 +139,19 @@ def BatchTagging(opts: ScriptOptions) -> BatchResult | None:
     image_folder = Path(opts.ImageFolder).resolve()
     if not image_folder.is_dir():
         raise FileNotFoundError(f"Директория не найдена: {image_folder}")
+    from .low_ram_mode import normalize_schedule
+    schedule = normalize_schedule(opts.schedule, opts.low_memory_mode)
+    if schedule == "staged_cpu":
+        from .low_ram_batch import run_staged_batch, validate_staged_options
+        validate_staged_options(opts)
+        search = image_folder.rglob if opts.recursive else image_folder.glob
+        image_files = [path for extension in ("*.jpg", "*.jpeg", "*.png")
+                       for path in search(extension)]
+        if not image_files:
+            load_detectors_config(opts.detectors_config)
+            print("Изображения не найдены в указанной директории.")
+            return None
+        return run_staged_batch(opts, image_files)
     if opts.sam_config is not None:
         from .sam_pipeline import run_sam_batch
         return run_sam_batch(opts)

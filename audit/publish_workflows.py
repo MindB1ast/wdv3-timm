@@ -20,6 +20,7 @@ NAMES = {
     'comfyui_wdv3_wd_ensemble': '09 WD Ensemble',
     'comfyui_wdv3_coordinate_settings': '10 Coordinate Settings',
     'comfyui_wdv3_tag_delta_review': '11 Tag Delta Review',
+    'comfyui_wdv3_anima_base': '12 Anima Base Review',
     'comfyui_wdv3': 'Tag Image',
 }
 

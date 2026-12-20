@@ -5,16 +5,11 @@ from pathlib import Path
 from typing import Literal, overload
 
 from .tag_utils import parse_tags
+from .metric_math import (
+    F1_DEFINITION, METRIC_EPSILON, METRIC_POLICY_VERSION, harmonic_f1, prec_recall,
+)
 from .types import (BatchResult, MetricDiagnostics, Metrics, PathInput,
                     SampleMetrics, TagSamples, TagSets)
-
-METRIC_EPSILON = 1e-8
-METRIC_POLICY_VERSION = "complete-labels-epsilon-v1"
-F1_DEFINITION = (
-    "harmonic mean of samples-averaged Precision and Recall; "
-    "P=mean(TP/(TP+FP+epsilon)), R=mean(TP/(TP+FN+epsilon)), "
-    "F1=2*P*R/(P+R+epsilon)"
-)
 
 
 
@@ -101,15 +96,9 @@ def aligned_samples(
     return truth, predicted
 
 
-def harmonic_f1(precision: float, recall: float) -> float:
-    """Stabilize the denominator without changing zero numerators."""
-    return 2 * precision * recall / (precision + recall + METRIC_EPSILON)
-
-
 def metrics_from_counts(tp: int, fp: int, fn: int) -> SampleMetrics:
     """One policy for summaries, image rows and accumulated tag evidence."""
-    precision = tp / (tp + fp + METRIC_EPSILON)
-    recall = tp / (tp + fn + METRIC_EPSILON)
+    precision, recall = prec_recall(tp, fp, fn)
     return {
         "precision": precision, "recall": recall,
         "f1_score": harmonic_f1(precision, recall), "TP": tp, "FP": fp, "FN": fn,

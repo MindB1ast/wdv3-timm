@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {samBatchSize, repairTaggingSettings} from '../web/tagging_settings.mjs';
+import {samBatchSize, scheduleValue, integerSetting, pollSeconds, repairTaggingSettings} from '../web/tagging_settings.mjs';
 
 for (const invalid of ['', ' ', null, undefined, NaN, Infinity, false, [], {}, ', ', 'not-a-number', 1.5]) {
     assert.equal(samBatchSize(invalid), 1);
@@ -19,4 +19,12 @@ widget.value='';assert.equal(widget.serializeValue(),1);
 widget.value='8';assert.equal(widget.serializeValue(),8);
 repairTaggingSettings(node);assert.equal(widget.value,8);
 repairTaggingSettings({widgets:[]});
-console.log('Tagging Settings: legacy blanks, integer submission, live edits and separator preservation passed');
+const schedule={name:'schedule',value:''}, reserve={name:'reserve_mib',value:''},
+      limit={name:'tree_limit_mib',value:0}, poll={name:'poll_seconds',value:NaN};
+repairTaggingSettings({widgets:[schedule,reserve,limit,poll]});
+assert.equal(schedule.value,'frame');assert.equal(reserve.value,768);
+assert.equal(limit.value,4608);assert.equal(poll.value,0.25);
+assert.equal(scheduleValue('staged_cpu'),'staged_cpu');assert.equal(scheduleValue('bad'),'frame');
+assert.equal(integerSetting('0',768,0),0);assert.equal(integerSetting('8',1,1),8);
+assert.equal(pollSeconds('0.5'),0.5);assert.equal(pollSeconds(-1),0.25);
+console.log('Tagging Settings: legacy blanks, integer submission, live edits, schedule/limits and separator preservation passed');

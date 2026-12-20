@@ -1,0 +1,80 @@
+# CUDA build for tag/search. Build context is assembled by
+# audit.pod_cuda_image (see docs/pod-cuda-image.md); this Dockerfile is
+# copied into that context root. Every RUN step below is --network=none
+# and works only from the bind-mounted, hash-verified local bundles:
+# no apt index or package is ever fetched during the build. Note that
+# BuildKit --network=none applies to RUN steps only -- pulling the
+# pinned base image (and resolving the named build contexts) happens
+# outside RUN and is not blocked by it, so the exact base digest must
+# already be present in the host's local image cache.
+#
+# The base digest is pinned in the FROM line itself -- exactly the
+# reference in audit/pod_cuda_linux.lock "base" (python:3.11-slim) --
+# not a free build-arg.
+FROM python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf AS prepared-base
+# Native libraries cv2/torch need at import time on slim, installed
+# offline from the verified local .deb bundle. The bundle's SHA256SUMS
+# file itself is pinned by digest in the main context
+# (deb-sums.sha256, written by assemble and checked by verify), so a
+# bundle swapped together with its SHA256SUMS after verification is
+# refused here. The install list is formed only from that verified
+# SHA256SUMS composition -- every listed .deb (direct and transitive),
+# never a glob over unlisted files. The bundle is prepared separately
+# on the Linux host from a Debian snapshot (see
+# docs/pod-cuda-image.md); which glib ABI filename applies
+# (libglib2.0-0 vs libglib2.0-0t64) follows the chosen base suite and
+# is part of the verified composition, not assumed here.
+COPY deb-sums.sha256 /tmp/deb-sums.sha256
+RUN --network=none --mount=type=bind,from=debs,target=/debs,readonly \
+    test "$(sha256sum /debs/SHA256SUMS | cut -d' ' -f1)" = "$(cat /tmp/deb-sums.sha256)" && \
+    cd /debs && sha256sum -c SHA256SUMS && \
+    apt-get install -y --no-download $(awk '{print "/debs/" $2}' /debs/SHA256SUMS)
+
+FROM prepared-base
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app \
+    HF_HUB_OFFLINE=1 \
+    YOLO_OFFLINE=true \
+    YOLO_AUTOINSTALL=false
+COPY requirements-cuda.lock /tmp/requirements-cuda.lock
+# Wheels are bind-mounted from the named build context, never copied
+# into a final image layer.
+RUN --network=none --mount=type=bind,from=wheels,target=/wheels,readonly \
+    python3 -c "import sys; assert sys.version_info[:2] == (3, 11), sys.version" && \
+    python3 -m pip install --no-cache-dir --no-index --only-binary=:all: --require-hashes \
+      --find-links=/wheels -r /tmp/requirements-cuda.lock && \
+    python3 -m pip check
+COPY app/ /app/
+# Context modes depend on the assembling umask (0600/0700 under 077)
+# and COPY preserves them under root, which the runtime user could
+# not read. Normalize the shipped tree for 10001:10001 without
+# granting it write access: root-owned, dirs 0755, files 0644.
+RUN --network=none \
+    find /app -type d -exec chmod 0755 {} + && \
+    find /app -type f -exec chmod 0644 {} + && \
+    chown -R root:root /app
+RUN --network=none python3 -c "import torch; assert torch.version.cuda == '12.6', torch.version.cuda" && \
+    python3 -c "import cv2, fastapi, uvicorn" && \
+    python3 -c "from Scripts.optimizer_executor import _runtime; assert _runtime.__package__" && \
+    python3 -c "import wdv3_server.inference_core" && \
+    python3 -c "import wdv3_server.resident_models" && \
+    python3 -c "from wdv3_server.lifecycle import Resident, serve; from wdv3_server.lifecycle_cuda import PROFILE, CudaInference; assert PROFILE == 'linux-cuda-v1'" && \
+    python3 -c "from wdv3_server.archive_semantics import caption, weights_identity; from wdv3_server.replay import replay, verify; from wdv3_server.replay_projection import ProjectedStream, ReplayProjector, project_stream" && \
+    python3 -c "import wdv3_server.cuda_service; from wdv3_server.inference import create_search_app, create_tag_app"
+USER 10001:10001
+# Runtime proof as the actual user: strict traversal of the whole
+# /app tree must succeed (enumeration errors raise, never skip),
+# every directory incl. /app itself and every regular file is
+# readable to EOF and not writable, and no symlinks/special files
+# exist. HOME is unusable for this light import only; this does
+# not prove torch/cv2 (root smoke above) have no HOME reliance.
+RUN --network=none HOME=/nonexistent-home python3 -c "import hashlib,os,stat; exec(chr(10).join(['import hashlib,os,stat','def _err(e):','    raise e','count=0','for dp,dn,fn in os.walk(\"/app\",onerror=_err):','    st=os.lstat(dp)','    assert stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode), dp','    assert not os.access(dp,os.W_OK), dp','    for name in dn:','        p=os.path.join(dp,name)','        st=os.lstat(p)','        assert stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode), p','    for name in fn:','        p=os.path.join(dp,name)','        st=os.lstat(p)','        assert stat.S_ISREG(st.st_mode), p','        assert not os.access(p,os.W_OK), p','        with open(p,\"rb\") as _f: hashlib.file_digest(_f,\"sha256\")','        count+=1','assert count','import wdv3_server.lifecycle_cuda, wdv3_server.archive_semantics, wdv3_server.replay, wdv3_server.replay_projection']))"
+# Read-only rootfs has no writable temp dir for Python/ML libraries:
+# point TMPDIR at the role's private writable /state volume (the
+# only writable data mount besides /control; no extra mounts).
+# Replay's spool lives deeper at /state/<plan.sha256>/export via an
+# explicit dir argument and never falls back to TMPDIR.
+ENV TMPDIR=/state
+ENTRYPOINT ["python", "-m", "wdv3_server.cuda_service"]
+CMD []

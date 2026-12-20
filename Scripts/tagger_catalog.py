@@ -2,8 +2,6 @@
 import json
 from pathlib import Path
 
-from huggingface_hub.utils import validate_repo_id
-
 WD_ALIASES = {
     "vit": "SmilingWolf/wd-vit-tagger-v3",
     "swinv2": "SmilingWolf/wd-swinv2-tagger-v3",
@@ -15,6 +13,8 @@ WD_ALIASES = {
 
 def resolve_model_id(value: str) -> str:
     """Resolve legacy aliases or validate a fully qualified Hub identifier."""
+    from huggingface_hub.utils import validate_repo_id
+
     repo_id = WD_ALIASES.get(value, value)
     validate_repo_id(repo_id)
     if repo_id.count("/") != 1:

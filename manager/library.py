@@ -4,7 +4,9 @@ from fastapi import Response
 from pydantic import BaseModel
 
 from .danbooru import sync
+from .discovery import discovery
 from .knowledge import Knowledge, get, save_card
+from .methods import observe, procedures
 from .tag_context import Graph, context, preview, reference, revise, save_instruction
 from .vocabularies import load
 
@@ -42,6 +44,7 @@ class Example(BaseModel):
 
 
 class RequestContext(BaseModel):
+    run: str | None = None
     q: str
     task: str = "tag"
     area: dict | None = None
@@ -51,6 +54,9 @@ class RequestContext(BaseModel):
 
 def library(app, cat, models):
     kb = Knowledge(cat)
+    procedures(app, cat, kb)
+    discovery(app, cat, kb)
+    app.state.kb = kb
     root = (
         Path(models)
         if models is not None
@@ -110,7 +116,10 @@ def library(app, cat, models):
 
     @app.post("/api/library/context")
     def retrieve(query: RequestContext):
-        return context(kb, **query.model_dump())
+        params = query.model_dump(exclude={"run"})
+        if query.run is not None:
+            return observe(cat, kb, query.run, params)
+        return context(kb, **params)
 
     @app.post("/api/library/cards/{uid}/examples")
     def example(uid: str, edit: Example):

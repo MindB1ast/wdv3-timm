@@ -2,11 +2,13 @@
 
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Literal, NotRequired, TypeAlias, TypedDict
+from typing import TYPE_CHECKING, Literal, NotRequired, TypeAlias, TypedDict
 
 import numpy as np
 from PIL import Image
-from torch import Tensor
+
+if TYPE_CHECKING:
+    from torch import Tensor
 
 PathInput: TypeAlias = str | Path
 Score: TypeAlias = float | np.float16 | np.float32 | np.float64
@@ -14,7 +16,7 @@ Scores: TypeAlias = dict[str, Score]
 TagInput: TypeAlias = str | Iterable[str] | None
 Category: TypeAlias = Literal["general", "character"]
 CATEGORIES: tuple[Category, Category] = ("general", "character")
-ImageTransform: TypeAlias = Callable[[Image.Image], Tensor]
+ImageTransform: TypeAlias = Callable[[Image.Image], "Tensor"]
 Crop: TypeAlias = tuple[Image.Image, list[float], str]
 TagSets: TypeAlias = dict[str, set[str]]
 TagSamples: TypeAlias = Mapping[str, TagInput]

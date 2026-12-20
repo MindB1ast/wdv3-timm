@@ -134,6 +134,64 @@ class ManagerTest(unittest.TestCase):
             get("/api/picture/1?thumb=true").headers["content-type"], "image/jpeg"
         )
 
+    def test_region_export(self):
+        folder = self.root / "source"
+        folder.mkdir()
+        original = folder / "01.jpg"
+        Image.new("RGB", (480, 300)).save(original)
+        pixels = original.read_bytes()
+        cat = Catalog(self.data)
+        cat.scan(cat.register(folder, False))
+        post = self.client.post
+        get = self.client.get
+        package = export_package(example(folder), self.root)
+        snapshot = post("/api/import/1", params={"path": str(package.parent)}).json()[0]
+        before = get(f"/api/version/1?id={snapshot}").json()
+        for parent in (1, snapshot):
+            stamp = get("/api/history/1").json()["image"]["stamp"]
+            ops = [{"name": "person", "bbox": [320, 0, 480, 280], "text": "solo"}]
+            if parent == 1:
+                ops.append({"name": "person", "bbox": [0, 0, 320, 280]})
+            change = {
+                "parent": parent,
+                "stamp": stamp,
+                "operations": ops,
+                "reason": "coverage",
+            }
+            draft = (
+                post("/api/regions/1", json=change).raise_for_status().json()["draft"]
+            )
+            state = get(f"/api/version/1?id={draft}").json()
+            self.assertTrue(state["stale"])
+            self.assertNotIn("solo", state["tags"])
+            self.assertTrue(any("solo" in r["tags"] for r in state["regions"].values()))
+            proposal = (
+                post(
+                    "/api/proposals/1",
+                    json={
+                        "parent": draft,
+                        "stamp": stamp,
+                        "text": "2girls, standing",
+                        "reason": "full frame",
+                    },
+                )
+                .raise_for_status()
+                .json()
+            )
+            post(
+                "/api/edit/1", json={"parent": proposal, "stamp": stamp}
+            ).raise_for_status()
+            out = self.root / str(parent)
+            out.mkdir()
+            stamp = get("/api/history/1").json()["image"]["stamp"]
+            post(
+                "/api/publish", json={"items": {"1": stamp}, "directory": str(out)}
+            ).raise_for_status()
+            self.assertEqual((out / "01.txt").read_text(), "2girls, standing")
+        self.assertEqual(original.read_bytes(), pixels)
+        self.assertFalse(original.with_suffix(".txt").exists())
+        self.assertEqual(get(f"/api/version/1?id={snapshot}").json(), before)
+
     def test_history(self):
         folder = self.root / "pics"
         folder.mkdir()
@@ -183,6 +241,47 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(
             post("/api/import/1", params={"path": str(other.parent)}).status_code, 409
         )
+
+    def test_agent_proposal(self):
+        folder = self.root / "dataset"
+        folder.mkdir()
+        cat = Catalog(self.data)
+        for name in ("01", "02"):
+            Image.new("RGB", (480, 300)).save(folder / f"{name}.jpg")
+        txt = folder / "01.txt"
+        txt.write_text("portrait")
+        cat.scan(cat.register(folder, False))
+        post, get = self.client.post, self.client.get
+        manifest = export_package(example(folder), self.root)
+        parent = post("/api/import/1", params={"path": str(manifest.parent)}).json()[0]
+        base = get(f"/api/version/1?id={parent}").json()
+        scope = next(iter(base["regions"]))
+        payload = {
+            "parent": parent,
+            "scope": scope,
+            "stamp": 1,
+            "text": "child",
+            "reason": "test",
+        }
+        for patch in ({"stamp": 2}, {"scope": "bad"}, {"parent": 2}, {"reason": " "}):
+            self.assertEqual(
+                post("/api/proposals/1", json=payload | patch).status_code, 409
+            )
+        proposal = post("/api/proposals/1", json=payload).json()
+        history = get("/api/history/1").json()
+        self.assertEqual(len(history["versions"]), 3)
+        self.assertEqual(history["image"]["head"], 1)
+        self.assertEqual(history["image"]["stamp"], 1)
+        draft = get(f"/api/version/1?id={proposal}").json()
+        self.assertEqual(draft["agent_reason"], "test")
+        self.assertTrue(draft["stale"])
+        self.assertEqual(draft["regions"][scope]["tags"], ["child"])
+        self.assertEqual(draft["tags"], base["tags"])
+        self.assertEqual(get(f"/api/version/1?id={parent}").json(), base)
+        self.assertEqual(txt.read_text(), "portrait")
+        with cat.open(True) as db:
+            db.execute("UPDATE roots SET ro=1")
+        self.assertEqual(post("/api/proposals/1", json=payload).status_code, 409)
 
     def test_batch_and_files(self):
         from unittest.mock import patch

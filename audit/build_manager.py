@@ -13,28 +13,104 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+if __package__:
+    from .remote_package import COMFY, SCRIPTS as ENGINE_SCRIPTS, regular
+else:  # python audit/build_manager.py
+    from remote_package import COMFY, SCRIPTS as ENGINE_SCRIPTS, regular
+
 ROOT = Path(__file__).resolve().parents[1]
+# LocalServer runs a separately configured Python from the portable root.
+# Include the engine sources fingerprinted by version_pin, not its ML environment.
 SCRIPTS = (
-    "__init__.py",
-    "tag_names.py",
-    "artifact_store.py",
+    *(name + ".py" for name in ENGINE_SCRIPTS.split()),
+    "optimizer_export.py",
+    "optimizer_graph.py",
+    "region_worker.py",
+    "remote_snapshot.py",
     "result_catalog.py",
     "result_package.py",
+    "sam3_backend.py",
+    "sam_checkpoint.py",
+    "sam_masks.py",
+    "tag_review.py",
     "tagger_models.json",
+)
+SERVER_MODULES = (
+    "__init__", "__main__", "app", "archive_semantics", "archive_stream",
+    "contract", "cuda_service", "delivery", "inference", "inference_core",
+    "inference_export", "journal", "manifest", "prepare", "receipts",
+    "resident_models", "runtime", "simulation", "standalone", "uploads",
 )
 MODULES = (
     "__main__",
     "api",
+    "authoring",
     "catalog",
     "changes",
+    "comfy_evidence",
+    "comfy_review",
+    "comparative",
     "danbooru",
+    "direct",
+    "discovery",
+    "dot_research_api",
+    "dot_research_coordinator",
+    "dot_research_deltas",
+    "dot_research_history",
+    "dot_research_pilot",
+    "dot_research_policy",
+    "dot_research_protocol",
+    "dot_research_review_queue",
+    "dot_research_sender",
+    "dot_research_snapshots",
+    "dot_research_store",
+    "dot_research_visual",
+    "dot_research_visual_api",
+    "dot_research_visual_gate",
     "gallery",
+    "generation",
     "history",
+    "horde",
+    "impact",
+    "journal",
     "knowledge",
     "library",
+    "lineage",
     "locking",
+    "methods",
     "migrations",
+    "optimizer_activation",
+    "optimizer_api",
+    "optimizer_catalog",
+    "optimizer_contract",
+    "optimizer_data",
+    "optimizer_evaluation",
+    "optimizer_memory",
+    "optimizer_method",
+    "optimizer_planner",
+    "optimizer_queue",
+    "optimizer_review",
+    "optimizer_store",
+    "original_review",
+    "pod_api",
+    "pod_archive",
+    "pod_archive_check",
+    "pod_archive_parity",
+    "pod_archive_wire",
+    "pod_client",
+    "pod_local",
+    "pod_loopback",
+    "pod_preparation",
+    "pod_preparation_groups",
+    "pod_supervisor",
+    "pod_transport",
+    "pod_upload",
+    "primary",
+    "region_jobs",
+    "review_types",
     "tag_context",
+    "tag_execution",
+    "tag_jobs",
     "vocabularies",
 )
 RUNTIMES = {
@@ -123,7 +199,14 @@ print(sys.version,ssl.OPENSSL_VERSION,sqlite3.sqlite_version,Image.__version__)
 
 def application(folder):
     files = [Path("Scripts") / name for name in SCRIPTS]
+    files.extend(Path(f"comfy_{name}.py") for name in COMFY.split())
+    files.extend(Path("wdv3_server") / (name + ".py") for name in SERVER_MODULES)
     files.extend(Path("manager") / (name + ".py") for name in MODULES)
+    files.extend((Path("audit/remote_package.py"), Path("audit/remote_package_yolo.py")))
+    files.append(Path("docs/optimizer-method.md"))
+    files.extend(Path("examples") / ("comfyui_wdv3_" + name + ".json") for name in (
+        "pipeline_yolo", "multi_yolo", "multi_sam", "evidence", "tag_rule_preset", "incremental_folder",
+    ))
     dist = Path("manager/dist")
     files.append(dist / "index.html")
     for asset in re.findall(
@@ -134,7 +217,7 @@ def application(folder):
     for relative in files:
         target = folder / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / relative, target)
+        shutil.copyfile(regular(ROOT / relative), target)
     for dep in ("vue", "lucide-vue-next"):
         shutil.copyfile(
             ROOT / "manager/node_modules" / dep / "LICENSE",
@@ -152,6 +235,12 @@ def application(folder):
     launcher.chmod(0o755)
 
 
+def _portable_owner(member):
+    member.uid = member.gid = 0
+    member.uname = member.gname = ""
+    return member
+
+
 def package(folder, output):
     if sys.platform == "win32":
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -160,7 +249,7 @@ def package(folder, output):
                     archive.write(path, path.relative_to(folder.parent))
     else:
         with tarfile.open(output, "w:gz", compresslevel=6) as archive:
-            archive.add(folder, arcname=folder.name)
+            archive.add(folder, arcname=folder.name, filter=_portable_owner)
 
 
 def main():
@@ -186,7 +275,10 @@ def main():
         python = runtime(folder, args.runtime)
         application(folder)
         subprocess.run(
-            [python, "-EsB", "-c", "from manager.__main__ import bundle; bundle()"],
+            [python, "-EsB", "-c",
+             "from manager.__main__ import bundle; bundle(); "
+             "import manager.tag_execution, manager.pod_local, manager.pod_loopback, "
+             "wdv3_server.standalone"],
             cwd=folder,
             check=True,
         )

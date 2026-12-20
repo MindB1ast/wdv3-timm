@@ -214,13 +214,15 @@ def validate_preflight(node_id, schema, input_types=None, values=None):
             prefix = known['prefix']
             if not prefix.strip() or any(not (c.isalnum() or c in ' _-') for c in prefix):
                 raise ValueError('prefix: используйте буквы, цифры, пробел, _ и -.')
-        if node_id == 'WDV3Options':
-            from .comfy_config import validate_config
-            from .Scripts.tag_utils import parse_regex
-            options = dict(known)
-            if 'remove_tags_regex' in options:
-                options['remove_tags_regex'] = parse_regex(options['remove_tags_regex'])
-            validate_config({'schema_version': 1, 'options': options})
+        if node_id in ('WDV3Options', 'WDV3TagFolder'):
+            options = known if node_id == 'WDV3Options' else known.get('options')
+            if isinstance(options, dict):
+                from .comfy_config import validate_config
+                from .Scripts.tag_utils import parse_regex
+                options = dict(options)
+                if 'remove_tags_regex' in options:
+                    options['remove_tags_regex'] = parse_regex(options['remove_tags_regex'])
+                validate_config({'schema_version': 1, 'options': options})
         if node_id == 'WDV3RegionRules':
             from .Scripts.tag_utils import TagMatcher, parse_additions
             from .Scripts.sam_config import wd_settings

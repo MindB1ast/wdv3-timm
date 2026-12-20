@@ -1,13 +1,13 @@
 """Canonical Danbooru names and consistent text representations."""
 
 import copy
-import re
-from functools import lru_cache
 from collections.abc import Mapping
 from typing import TypeVar
 
 from .types import CATEGORIES, Score, Scores, TagInput, WDTagResult
 from .tag_names import canonical_tag, parse_tags
+from .tag_rules import (TagMatcher, compile_regex as compile_regex, parse_regex as parse_regex,
+                        rule_matcher, source_owners)
 
 _Result = TypeVar("_Result", bound=WDTagResult)
 
@@ -15,54 +15,6 @@ REGEX_RULE_FIELDS = (
     'remove_tags_from_full', 'remove_tags_from_region', 'exclude_from_region',
     'only_from_source', 'allowed_tags', 'full_image_only_tags',
 )
-
-
-def parse_regex(value):
-    """One unchanged pattern per line; commas and spaces belong to patterns."""
-    values = value.splitlines() if isinstance(value, str) else (value or [])
-    if not isinstance(values, (list, tuple)) or any(not isinstance(v, str) for v in values):
-        raise ValueError('Regex patterns must be a list of strings')
-    return list(dict.fromkeys(v for v in values if v.strip()))
-
-
-@lru_cache(maxsize=512)
-def compile_regex(pattern):
-    """Reuse compiled patterns across tag comparisons."""
-    return re.compile(pattern)
-
-
-class TagMatcher:
-    """Literal union with explicit full-name regex patterns."""
-
-    def __init__(self, literals=(), patterns=(), field='regex', source=None):
-        self.literals = set(parse_tags(literals))
-        self.patterns = parse_regex(patterns)
-        self.compiled = []
-        for index, pattern in enumerate(self.patterns, 1):
-            try:
-                self.compiled.append(compile_regex(pattern))
-            except (re.error, OverflowError) as error:
-                raise ValueError(f'{source or "global"}.{field} pattern {index}: {error}') from error
-
-    def __bool__(self):
-        return bool(self.literals or self.patterns)
-
-    def __contains__(self, tag):
-        tag = canonical_tag(tag)
-        return tag in self.literals or any(pattern.fullmatch(tag) for pattern in self.compiled)
-
-    def matches(self, tag):
-        tag = canonical_tag(tag)
-        matches = [{'kind': 'literal', 'value': tag}] if tag in self.literals else []
-        matches.extend({'kind': 'regex', 'pattern': p.pattern}
-                       for p in self.compiled if p.fullmatch(tag))
-        return matches
-
-
-def rule_matcher(rules, field, literals=None):
-    return TagMatcher(getattr(rules, field, ()) if literals is None else literals,
-                      getattr(rules, field + '_regex', ()), field + '_regex',
-                      getattr(rules, 'name', None))
 
 
 def parse_additions(value):
@@ -97,16 +49,6 @@ def normalized_scores(scores: Mapping[str, Score]) -> Scores:
         if tag:
             result[tag] = max(result.get(tag, score), score)
     return result
-
-
-def source_owners(configs, tags=()):
-    owners = {}
-    tags = {canonical_tag(tag) for tag in tags}
-    for config in configs:
-        matcher = rule_matcher(config, 'only_from_source')
-        for tag in matcher.literals | {t for t in tags if t in matcher}:
-            owners.setdefault(tag, set()).add(config.name)
-    return owners
 
 
 def restrict_allowed_tags(result, rules):

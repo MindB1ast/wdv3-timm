@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from Scripts.result_catalog import ResultReader
 
@@ -131,7 +131,34 @@ class Edit(BaseModel):
     text: str | None = None
 
 
+class Proposal(Edit):
+    run: str | None = None
+    used: list[int] = []
+    inputs: list[int] = []
+    models: list[str] = []
+    tools: list[str] = []
+    text: str = Field(min_length=1, max_length=32000)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+def edited_state(db, image, change):
+    writable(db, image, change.stamp)
+    state = state_for(db, image, change.parent)
+    state.pop("agent_reason", None)
+    if change.scope and change.scope not in state.get("regions", {}):
+        raise ValueError("Чужой регион")
+    if change.text is not None:
+        target = state["regions"][change.scope] if change.scope else state
+        target["tags"] = split(change.text)
+        if change.scope:
+            target.pop("needs_review", None)
+        state["stale"] = bool(change.scope)
+    return state
+
+
 def history(app, cat):
+    from .primary import guard
+
     @app.get("/api/history/{image}")
     def versions(image: int):
         with cat.open() as db:
@@ -180,24 +207,38 @@ def history(app, cat):
                 raise ValueError("Снимков по пути кадра нет")
             return ids
 
+    @app.post("/api/proposals/{image}")
+    def propose(image: int, change: Proposal):
+        if not split(change.text) or not change.reason.strip():
+            raise ValueError("Нужны теги и обоснование предложения")
+        with cat.open(True) as db:
+            guard(db, image, change)
+            if change.run:
+                check_image(frame(db, image))
+            state = edited_state(db, image, change)
+            state["agent_reason"] = change.reason.strip()
+            return revision(
+                db,
+                image,
+                state,
+                "Предложение агента",
+                change.parent,
+                change.scope,
+                activate=False,
+                author="AI",
+                trace=change,
+            )
+
     @app.post("/api/edit/{image}")
     def edit(image: int, change: Edit):
         with cat.open(True) as db:
-            writable(db, image, change.stamp)
-            state = state_for(db, image, change.parent)
-            scope = change.scope
-            if scope and scope not in state.get("regions", {}):
-                raise ValueError("Чужой регион")
-            if change.text is not None:
-                target = state["regions"][scope] if scope else state
-                target["tags"] = split(change.text)
-                state["stale"] = bool(scope)
+            state = edited_state(db, image, change)
             return revision(
                 db,
                 image,
                 state,
                 "Правка" if change.text is not None else "Восстановление",
                 change.parent,
-                scope,
+                change.scope,
                 author=getpass.getuser(),
             )

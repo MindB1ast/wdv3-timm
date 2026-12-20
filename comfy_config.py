@@ -47,13 +47,30 @@ def validate_config(data):
     options = data.setdefault("options", {})
     allowed = {"general_threshold", "character_threshold", "image_batch_size", "region_batch_size",
                "replace_underscores", "escape_parentheses", "remove_tags", "prefix_tags", "suffix_tags",
-               "remove_tags_regex", "tag_separator", "sam_batch_size",'cache_mode','cache_dataset_root','cache_refresh','low_memory_mode'}
+               "remove_tags_regex", "tag_separator", "sam_batch_size",'cache_mode','cache_dataset_root','cache_refresh','low_memory_mode',
+               'schedule','reserve_mib','tree_limit_mib','poll_seconds'}
     allowed.add('custom_rules')
     if not isinstance(options, dict) or set(options) - allowed:
         raise ValueError("Unknown tagging settings in config")
     for name, value in options.items():
         if name=='cache_mode' and value not in ('reuse','reuse_only','refresh','off'):
             raise ValueError('Invalid cache_mode')
+        if name == 'schedule':
+            from .Scripts.low_ram_mode import normalize_schedule
+            normalize_schedule(value, options.get('low_memory_mode', True))
+            continue
+        if name == 'reserve_mib':
+            from .Scripts.low_ram_mode import normalize_limits
+            normalize_limits(reserve_mib=value)
+            continue
+        if name == 'tree_limit_mib':
+            from .Scripts.low_ram_mode import normalize_limits
+            normalize_limits(tree_limit_mib=value)
+            continue
+        if name == 'poll_seconds':
+            from .Scripts.low_ram_mode import normalize_limits
+            normalize_limits(poll_seconds=value)
+            continue
         if name == 'custom_rules':
             from .Scripts.custom_rules import rules
             options[name] = rules(value)

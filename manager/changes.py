@@ -63,7 +63,14 @@ def undo(db, group):
         row = frame(db, image)
         if row["ro"] or not row["present"] or row["head"] != vid:
             raise ValueError("После групповой правки версия изменилась")
-        revision(db, image, state_for(db, image, parent), "Отмена группы", vid)
+        revision(
+            db,
+            image,
+            state_for(db, image, parent),
+            "Отмена группы",
+            vid,
+            restored=parent,
+        )
 
 
 def sidecar(row):

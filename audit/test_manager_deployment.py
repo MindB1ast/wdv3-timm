@@ -110,7 +110,10 @@ class Deployment(unittest.TestCase):
         def change(db):
             db.execute("UPDATE roots SET ro=0")
 
-        steps = {"catalog.sqlite3": [change], "knowledge.sqlite3": [fail]}
+        steps = {
+            "catalog.sqlite3": [*migrations.STEPS["catalog.sqlite3"], change],
+            "knowledge.sqlite3": [fail],
+        }
         with patch.dict(migrations.STEPS, steps):
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 migrations.preflight(self.data)
@@ -126,7 +129,9 @@ class Deployment(unittest.TestCase):
             )
             migrations.preflight(self.data)
             migrations.preflight(self.data)
-            for name in steps:
-                self.assertEqual(migrations.inspect(self.data / name), 2)
+            for name, upgrades in steps.items():
+                self.assertEqual(
+                    migrations.inspect(self.data / name), len(upgrades) + 1
+                )
             with cat.open() as db:
                 self.assertEqual(db.execute("SELECT ro FROM roots").fetchone()[0], 0)

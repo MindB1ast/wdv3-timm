@@ -76,6 +76,18 @@ class SamPipelineTests(unittest.TestCase):
     def resources(self, *_):
         return _BatchResources(self.model, transform, self.labels, list(self.detectors), self.yolo_models)
 
+    def test_selective_filter(self):
+        from Scripts.configs import DetectorConfig
+        wd = RegionTagger(self.model, transform, self.labels, torch.device('cpu'))
+        rules = DetectorConfig("box", "")
+        images = [Image.new("RGB", (20, 20), color) for color in ("black", "white")]
+        scores = wd.score_batch(images)
+        filtered = wd.filter_scores(scores, rules)
+        self.assertEqual(self.model.batch_sizes, [2])
+        self.assertEqual(len(scores[0]["general"]), 2)
+        self.assertEqual(len(filtered[0]["general"]), 1)
+        self.assertEqual(filtered, wd.tag_batch(images, rules))
+
     def worker(self, python, config, timeout, **kwargs):
         return SamWorker(python, config, timeout, worker_path=Path(__file__).with_name("fake_sam_worker.py"), **kwargs)
 

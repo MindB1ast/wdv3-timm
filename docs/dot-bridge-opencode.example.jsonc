@@ -1,0 +1,22 @@
+{
+  // Пример для OpenCode V2. Скопируйте в свой opencode.json и замените путь
+  // к Python окружения, где установлены mcp==1.30.0 и cryptography.
+  // По умолчанию отключено: включите (уберите disabled), затем проверьте
+  // `opencode mcp list`. Секретов литералами здесь нет — только {env:...}.
+  "mcp": {
+    "servers": {
+      "dot-task-bridge": {
+        "type": "local",
+        "command": ["C:\\path\\to\\venv\\Scripts\\python.exe", "-m", "dot_bridge.sender"],
+        "cwd": "C:\\path\\to\\wdv3-timm",
+        "disabled": true,
+        "environment": {
+          "DOT_BRIDGE_DB_PATH": "{env:DOT_BRIDGE_DB_PATH}",
+          "DOT_BRIDGE_SENDER_PRINCIPAL": "{env:DOT_BRIDGE_SENDER_PRINCIPAL}",
+          "DOT_BRIDGE_TARGET_SUBJECT": "{env:DOT_BRIDGE_TARGET_SUBJECT}",
+          "DOT_BRIDGE_ALLOWED_SUBJECTS": "{env:DOT_BRIDGE_ALLOWED_SUBJECTS}"
+        }
+      }
+    }
+  }
+}

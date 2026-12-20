@@ -1,0 +1,351 @@
+{
+  "frames": [
+    {
+      "id": "frame-01.png",
+      "image_sha256": "84d13d0467eb0f86921af6dba385d6663a7859b560008d616b29eff4d1dd6f82"
+    },
+    {
+      "id": "frame-02.png",
+      "image_sha256": "154d82e15938035c6eae030ff0cff8cc4051b855a48729c3f08a1eece4f0c13e"
+    },
+    {
+      "id": "frame-03.png",
+      "image_sha256": "91e2ae652fc6a5bf52901ecc9ac7c97643d94e39fdedfba061a8e8c10ca66c7b"
+    }
+  ],
+  "note": "Loads are a proxy: each new PersistentCalculator session that invokes a replaced loader hook is counted once. Historical real-weight pilot #3177 is separate and not reproduced by this fixture.",
+  "path": "CandidateExecutor.run (per variant, frames inside variant)",
+  "schema_version": 1,
+  "summary": {
+    "frames_decoded": 27,
+    "geometry_attempts": {
+      "body": 6,
+      "face": 3,
+      "ornament": 3
+    },
+    "hook_calls": {
+      "sam": 3,
+      "wd": 15,
+      "yolo": 9
+    },
+    "hook_inputs": {
+      "sam": 3,
+      "wd": 15,
+      "yolo": 9
+    },
+    "model_loads_proxy": {
+      "sam": 1,
+      "wd": 5,
+      "yolo": 3
+    },
+    "runs": 9,
+    "unique_artifact_computation_keys": 48
+  },
+  "variants": [
+    {
+      "complete": true,
+      "evidence_refs": [
+        "7d45866691d02a60f6ef615ae6abb22301e3262c14e7c6e03e8c6be391f7bdc4",
+        "b065f83de1f38524ec467579543b1fc79b33236b882769ace669aafcc1db2209",
+        "d1183d2c75e9c07cadcf16708a41761ebc1ae623326209f935f4fab26e73206a"
+      ],
+      "frames": 3,
+      "geometry_attempts": {},
+      "hook_calls": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 0
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 0
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 1,
+        "yolo": 0
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 3,
+        "wd_load": 0,
+        "yolo_inference": 0,
+        "yolo_load": 0
+      },
+      "variant": "base"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "3d3021b9494c835c1153eb8ab88f9285cd0da803f61bc12b55436545fb069f22",
+        "4d5bc12521c4af32154374b5d4ea20f75238677de03aaf86976b919965879580",
+        "dd2f8c79f6ad9df45b41620722ba23ecd2f3da4f37bc14bf99f6c73f671fdf40"
+      ],
+      "frames": 3,
+      "geometry_attempts": {
+        "body": 3
+      },
+      "hook_calls": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 3
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 3
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 1,
+        "yolo": 1
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 3,
+        "wd_load": 0,
+        "yolo_inference": 3,
+        "yolo_load": 0
+      },
+      "variant": "regional"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "7d45866691d02a60f6ef615ae6abb22301e3262c14e7c6e03e8c6be391f7bdc4",
+        "b065f83de1f38524ec467579543b1fc79b33236b882769ace669aafcc1db2209",
+        "d1183d2c75e9c07cadcf16708a41761ebc1ae623326209f935f4fab26e73206a"
+      ],
+      "frames": 3,
+      "geometry_attempts": {},
+      "hook_calls": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 0,
+        "wd_load": 0,
+        "yolo_inference": 0,
+        "yolo_load": 0
+      },
+      "variant": "threshold"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "6333b763244d08dd82f2ed4630640d40da76a773e0162feb2fc6bee092da2d54",
+        "84c9b64a3057a60ac0ad627f682ea69e259be8aadd656c4837b6e3dbab462b5c",
+        "c0efcff1b4fd334fd8e8830f51dd6f038c3b0fde2eed6795bee4622d338855ed"
+      ],
+      "frames": 3,
+      "geometry_attempts": {},
+      "hook_calls": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 0,
+        "wd_load": 0,
+        "yolo_inference": 0,
+        "yolo_load": 0
+      },
+      "variant": "rule"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "26f941f80f6dba5e56c5077eca377d932e7c0add9a147ba239f1bae987b6e2ab",
+        "6c47c6c11a6a246d3ce72a130cd7d845825570c18d7a0d5418fb9bc8a831250d",
+        "f3f10859af9af13a5c5ab1465004a2383c3040089d596dfd8b6a5de88212f48a"
+      ],
+      "frames": 3,
+      "geometry_attempts": {},
+      "hook_calls": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 0
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 0
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 1,
+        "yolo": 0
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 3,
+        "wd_load": 0,
+        "yolo_inference": 0,
+        "yolo_load": 0
+      },
+      "variant": "padding"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "7ac8c31c5eb05020ad07bf801f2a7eb4a4368fc6ed05e866f5b0c65058279ef6",
+        "e52a35ff0f6163e4388435bf818f8f2a4599fbf7e52d45ccb244514c07deaeb4",
+        "f2a8f59e018f68a690702b282c00bf5e504e9d434297848c7bd19d2fea72e2df"
+      ],
+      "frames": 3,
+      "geometry_attempts": {
+        "body": 3
+      },
+      "hook_calls": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 3
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 3
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 1
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 0,
+        "wd_load": 0,
+        "yolo_inference": 3,
+        "yolo_load": 0
+      },
+      "variant": "confidence"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "7df18e251e69bfb421c2a15cb99566135d10313d6b7fcc0135b97d827bbb0291",
+        "e05a982255f68fa9264d6c489d428abf6632b8f55e3c02cdcf76278854521580",
+        "f9064c8b71885d9a8a668267f69f95efe0642626526ad037015b27cbbb9c415a"
+      ],
+      "frames": 3,
+      "geometry_attempts": {
+        "face": 3
+      },
+      "hook_calls": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 3
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 3,
+        "yolo": 3
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 1,
+        "yolo": 1
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 3,
+        "wd_load": 0,
+        "yolo_inference": 3,
+        "yolo_load": 0
+      },
+      "variant": "face"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "1b05b98c21749cf22fb418e8e6d3464d846dd8c43f58e75955d4b3c25931165d",
+        "72de8a041afc5e8c5890ceb61b87a628386ca5205ef0ad3bcc50aaf18d70553e",
+        "9c5284aaf6d3c678887aab870124e2e618e611c5239757c5ddb900d54a397fb8"
+      ],
+      "frames": 3,
+      "geometry_attempts": {
+        "ornament": 3
+      },
+      "hook_calls": {
+        "sam": 3,
+        "wd": 3,
+        "yolo": 0
+      },
+      "hook_inputs": {
+        "sam": 3,
+        "wd": 3,
+        "yolo": 0
+      },
+      "model_loads_proxy": {
+        "sam": 1,
+        "wd": 1,
+        "yolo": 0
+      },
+      "runtime_model_calls": {
+        "sam_inference": 3,
+        "wd_inference": 3,
+        "wd_load": 0,
+        "yolo_inference": 0,
+        "yolo_load": 0
+      },
+      "variant": "sam"
+    },
+    {
+      "complete": true,
+      "evidence_refs": [
+        "7d45866691d02a60f6ef615ae6abb22301e3262c14e7c6e03e8c6be391f7bdc4",
+        "b065f83de1f38524ec467579543b1fc79b33236b882769ace669aafcc1db2209",
+        "d1183d2c75e9c07cadcf16708a41761ebc1ae623326209f935f4fab26e73206a"
+      ],
+      "frames": 3,
+      "geometry_attempts": {},
+      "hook_calls": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "hook_inputs": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "model_loads_proxy": {
+        "sam": 0,
+        "wd": 0,
+        "yolo": 0
+      },
+      "runtime_model_calls": {
+        "sam_inference": 0,
+        "wd_inference": 0,
+        "wd_load": 0,
+        "yolo_inference": 0,
+        "yolo_load": 0
+      },
+      "variant": "base-repeat"
+    }
+  ]
+}

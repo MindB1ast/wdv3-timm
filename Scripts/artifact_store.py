@@ -172,10 +172,13 @@ class ArtifactStore:
     def get_blob(self, digest):
         return read_blob(self.root, digest)
 
-    def claim(self, key, *, lease_seconds=120, refresh=False):
+    def claim(self, key, *, lease_seconds=120, refresh=False, owner=None):
         check_id(key)
         if lease_seconds <= 0:
             raise StoreError('lease_seconds must be positive')
+        if owner is not None and (not isinstance(owner, str)
+                                  or not re.fullmatch('[A-Za-z0-9_-]{1,128}', owner)):
+            raise StoreError('Invalid claim owner token')
         # Integrity is verified before considering a completed computation reusable.
         if not refresh:
             hit = self.lookup(key)
@@ -194,7 +197,7 @@ class ArtifactStore:
             now = time.time()
             if row and row[2] > now:
                 return dict(status='waiting', computation_key=key, expires=row[2])
-            token = dict(computation_key=key, owner=uuid.uuid4().hex,
+            token = dict(computation_key=key, owner=owner or uuid.uuid4().hex,
                          generation=row[1] + 1 if row else 1)
             db.execute('INSERT OR REPLACE INTO claims VALUES (?,?,?,?)',
                        (key, token['owner'], token['generation'], now + lease_seconds))
@@ -218,6 +221,23 @@ class ArtifactStore:
         with self.transaction() as db:
             self._assert_owner(db, claim)
             db.execute('UPDATE claims SET expires=0 WHERE computation_key=?', (claim['computation_key'],))
+
+    def release_owned(self, owner, keys=None):
+        """Expire active claims owned by one exact token, e.g. a stopped worker."""
+        if not isinstance(owner, str) or not re.fullmatch('[A-Za-z0-9_-]{1,128}', owner):
+            raise StoreError('Invalid claim owner token')
+        with self.transaction() as db:
+            if keys is None:
+                return db.execute('UPDATE claims SET expires=0 WHERE owner=? AND expires>?',
+                                  (owner, time.time())).rowcount
+            count = 0
+            for key in keys:
+                check_id(key)
+                changed = db.execute(
+                    'UPDATE claims SET expires=0 WHERE computation_key=? AND owner=? AND expires>?',
+                    (key, owner, time.time())).rowcount
+                count += changed
+            return count
 
     def publish(self, claim, stage, payload, *, dependencies=(), blobs=None, run_id=None):
         refs = {name: self.put_blob(data) for name, data in (blobs or {}).items()}

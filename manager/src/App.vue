@@ -16,7 +16,15 @@ import { api, error } from "./api";
 import "./style.css";
 import Editor from "./Editor.vue";
 import Actions from "./Actions.vue";
+import TagJobs from "./TagJobs.vue";
 import Library from "./Library.vue";
+import Methods from "./Methods.vue";
+import OptimizerReview from "./OptimizerReview.vue";
+import ResearchPanel from "./ResearchPanel.vue";
+import { statusLabels } from "./status";
+const methods = ref(false);
+const review = ref(false);
+const research = ref(false);
 import TagInput from "./TagInput.vue";
 const tags = ref(false);
 
@@ -34,6 +42,8 @@ const filters = reactive({
   sort: "name",
   page: 1,
   missing: false,
+  researched: false,
+  status: "",
 });
 const active = computed(() => roots.value.find((r) => r.id === filters.root));
 const selected = ref<Record<number, number>>({}),
@@ -41,6 +51,7 @@ const selected = ref<Record<number, number>>({}),
   current = computed(() => items.value[index.value]);
 const selection = computed(() => Object.keys(selected.value).length);
 const actions = ref(false);
+const tagging = ref(false);
 function toggle(f: any) {
   if (f.id in selected.value) delete selected.value[f.id];
   else selected.value[f.id] = f.stamp;
@@ -131,10 +142,54 @@ onMounted(async () => {
 <template>
   <header>
     <strong><Layers />WDV3</strong>
-    <button :class="{ active: !tags }" @click="tags = false">Датасеты</button>
-    <button :class="{ active: tags }" @click="tags = true">Теги</button>
+    <button
+      :class="{ active: !tags && !methods && !review && !research }"
+      @click="
+        methods = false;
+        tags = false;
+        review = false;
+        research = false;
+        load();
+      "
+    >
+      Датасеты
+    </button>
+    <button
+      :class="{ active: tags }"
+      @click="
+        methods = false;
+        tags = true;
+        review = false;
+        research = false;
+      "
+    >
+      Теги
+    </button>
+    <button
+      :class="{ active: methods }"
+      @click="
+        tags = false;
+        methods = true;
+        review = false;
+        research = false;
+      "
+    >
+      Методики
+    </button>
+    <button
+      :class="{ active: review }"
+      @click="tags = false; methods = false; research = false; review = true"
+    >
+      Проверка оптимизатора
+    </button>
+    <button
+      :class="{ active: research }"
+      @click="tags = false; methods = false; review = false; research = true"
+    >
+      Исследование Dot
+    </button>
     <div class="grow" />
-    <button v-if="!tags" class="primary" @click="connect = true">
+    <button v-if="!tags && !methods && !review && !research" class="primary" @click="connect = true">
       <FolderPlus />Подключить папку
     </button>
   </header>
@@ -144,7 +199,10 @@ onMounted(async () => {
     :roots="roots"
     @filter="filterTag"
   />
-  <main v-show="!tags">
+  <Methods v-if="methods" />
+  <OptimizerReview v-if="review" />
+  <ResearchPanel v-if="research" />
+  <main v-show="!tags && !methods && !review && !research">
     <aside>
       <small>Библиотека</small>
       <button
@@ -187,6 +245,21 @@ onMounted(async () => {
         </details>
       </template>
       <small>Фильтры</small>
+      <label
+        ><input type="checkbox" v-model="filters.researched" @change="load()" />
+        Есть исследования</label
+      >
+      <select
+        aria-label="Актуальность"
+        v-model="filters.status"
+        @change="load()"
+      >
+        <option value="">Без оценки актуальности</option>
+        <option value="all">Все со статусом</option>
+        <option v-for="(label, id) in statusLabels" :value="id">
+          {{ label }}
+        </option>
+      </select>
       <input
         v-model="filters.folder"
         placeholder="Часть пути"
@@ -224,6 +297,7 @@ onMounted(async () => {
           Выбрать страницу
         </button>
         <button v-if="selection" @click="selected = {}">Снять</button>
+        <button @click="tagging = true">Тегировать</button>
         <button class="primary" @click="actions = true">
           Действия · {{ selection }}
         </button>
@@ -286,6 +360,7 @@ onMounted(async () => {
           />
           <div v-else class="placeholder">Нет превью</div>
           <div class="clip">{{ name(f.path) }}</div>
+          <div class="meta" v-if="f.status">{{ statusLabels[f.status] }}</div>
           <footer>
             {{ f.width }} × {{ f.height }} ·
             {{ f.problem || (f.base ? "TXT" : "Без TXT") }}
@@ -330,6 +405,7 @@ onMounted(async () => {
       "
     />
   </div>
+  <TagJobs v-if="tagging" :items="selected" @close="tagging = false" />
   <Actions
     v-if="actions"
     :items="selected"

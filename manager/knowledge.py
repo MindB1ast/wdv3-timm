@@ -136,7 +136,7 @@ def match_rank(q, name, aka):
     return 4
 
 
-def save_card(db, edit):
+def save_card(db, edit, *, external=None):
     uid = edit.id or uuid4().hex
     old = get(db, uid) if edit.id else {}
     name = name_of(edit.name)
@@ -156,6 +156,9 @@ def save_card(db, edit):
         payload["external"] = None
     for field in ("aliases", "implies", "bases", "similar", "disabled"):
         payload[field] = sorted({name_of(t) for t in getattr(edit, field)} - {name})
+    if external is not None:
+        payload["external"] = external
+        return commit(db, uid, edit.version, "tag", payload, "Danbooru")
     return commit(db, uid, edit.version, "tag", payload)
 
 

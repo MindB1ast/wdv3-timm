@@ -4,7 +4,7 @@ const legacy=()=>({nodes:[{id:1,type:"WDV3Tagger",pos:[500,0],inputs:[],
     widgets_values:[.4,.8,3,false,false,"remove","prefix","suffix",2," | "]}],links:[]});
 const graph=legacy();migrateTaggerOptions(graph);
 assert.deepEqual(graph.nodes[0].widgets_values,[]);
-assert.deepEqual(graph.nodes[1].widgets_values,[.4,.8,2,3,false,false,"remove","prefix","suffix",""," | ",2]);
+assert.deepEqual(graph.nodes[1].widgets_values,[.4,.8,2,3,false,false,"remove","prefix","suffix",""," | ",2,"reuse","","",true,"frame",768,4608,0.25]);
 assert.equal(graph.nodes[0].inputs[0].link,graph.links[0][0]);
 const snapshot=JSON.stringify(graph);migrateTaggerOptions(graph);assert.equal(JSON.stringify(graph),snapshot);
 const linked=legacy();linked.nodes.push({id:2,type:"WDV3Options",widgets_values:[.6,.9],outputs:[{links:[1]}]});
@@ -30,3 +30,11 @@ const controlled={nodes:[{id:1,type:'WDV3CollectEvidence',inputs:[{name:'options
 migrateTaggerOptions(controlled);
 assert.equal(controlled.nodes.length,2);assert.deepEqual(controlled.nodes[0].widgets_values,[]);
 assert.equal(controlled.nodes[1].widgets_values[11],2);
+const legacyOptions={nodes:[{id:1,type:'WDV3Options',inputs:[],widgets_values:[.4,.8,2,8,true,true,'','','','',', ',1,'reuse','','',true]}],links:[]};
+migrateTaggerOptions(legacyOptions);
+assert.deepEqual(legacyOptions.nodes[0].widgets_values.slice(16),['frame',768,4608,0.25]);
+assert.equal(legacyOptions.nodes[0].widgets_values[0],.4);
+assert.equal(legacyOptions.nodes[0].widgets_values[15],true);
+const olderOptions={nodes:[{id:1,type:'WDV3Options',inputs:[],widgets_values:[.4,.8,2,8,true,true,'','','','',', ',1]}],links:[]};
+migrateTaggerOptions(olderOptions);
+assert.deepEqual(olderOptions.nodes[0].widgets_values.slice(12),['reuse','','',true,'frame',768,4608,0.25]);

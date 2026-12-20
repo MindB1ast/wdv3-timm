@@ -17,9 +17,14 @@ def search(
     caption="",
     folder="",
     missing=False,
+    assessment=None,
+    status="",
+    researched=False,
 ):
     where = ["present=?"]
     args = [int(not missing)]
+    if researched:
+        where.append("EXISTS(SELECT 1 FROM investigations WHERE image=i.id)")
     if root:
         where.append("root=?")
         args.append(root)
@@ -48,14 +53,19 @@ def search(
             )
         args.append(canonical_tag(token.removeprefix("-")).casefold())
     sql = " FROM images i WHERE " + " AND ".join(where)
-    count = db.execute("SELECT COUNT(*)" + sql, args).fetchone()[0]
     order = {"size": "width*height DESC", "new": "id DESC"}.get(
         sort, "path COLLATE NOCASE"
     )
-    rows = db.execute(
+    query = (
         "SELECT id,path,width,height,stamp,head,problem,present,base,repeats"
         + sql
-        + f" ORDER BY {order},id LIMIT 48 OFFSET ?",
+        + f" ORDER BY {order},id"
+    )
+    if assessment:
+        return assessment.filter(db.execute(query, args), status, page)
+    count = db.execute("SELECT COUNT(*)" + sql, args).fetchone()[0]
+    rows = db.execute(
+        query + " LIMIT 48 OFFSET ?",
         [*args, max(0, page - 1) * 48],
     )
     return {"count": count, "items": [dict(r) for r in rows]}
@@ -69,6 +79,8 @@ def check_image(row):
 
 
 def gallery(app, cat):
+    from .impact import Assessment
+
     workers = BoundedSemaphore(2)
     cache = cat.data / "thumbs"
     cache.mkdir(exist_ok=True)
@@ -83,9 +95,39 @@ def gallery(app, cat):
         caption: str = "",
         folder: str = "",
         missing: bool = False,
+        status: str = "",
+        researched: bool = False,
     ):
         with cat.open() as db:
-            return search(db, q, root, page, sort, source, caption, folder, missing)
+            if status:
+                db.execute("BEGIN")
+                with app.state.kb.open() as kdb:
+                    return search(
+                        db,
+                        q,
+                        root,
+                        page,
+                        sort,
+                        source,
+                        caption,
+                        folder,
+                        missing,
+                        Assessment(db, kdb),
+                        status,
+                        researched,
+                    )
+            return search(
+                db,
+                q,
+                root,
+                page,
+                sort,
+                source,
+                caption,
+                folder,
+                missing,
+                researched=researched,
+            )
 
     @app.get("/api/suggest")
     def suggest(prefix: str):

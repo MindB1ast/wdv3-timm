@@ -40,12 +40,16 @@ class RegionTagger:
         return records
 
     def tag_batch(self, images, rules: DetectorConfig) -> list[WDTagResult]:
-        scores = self.score_batch(images)
+        return self.filter_scores(self.score_batch(images), rules)
+
+    def filter_scores(self, scores, rules: DetectorConfig) -> list[WDTagResult]:
+        """Filter independent copies so evidence survives threshold changes."""
         gen = rules.region_gen_threshold if rules.region_gen_threshold is not None else self.gen_threshold
         char = rules.region_char_threshold if rules.region_char_threshold is not None else self.char_threshold
         names = [self.labels.names[index] for index in self.labels.character]
         results = []
-        for raw in scores:
+        for score in scores:
+            raw = {**score, "ratings": dict(score["ratings"])}
             raw["general"] = {tag: score for tag, score in raw["general"].items() if score > gen}
             raw["character"] = {tag: score for tag, score in raw["character"].items() if score > char}
             results.append(restrict_allowed_tags(apply_tag_rules(raw, remove=rules.remove_tags_from_region,

@@ -7,6 +7,7 @@ h11==0.16.0
 httpcore==1.0.9
 idna==3.22
 opentelemetry-api==1.46.1
+psutil==7.2.2
 pydantic==2.14.4
 pydantic-core==2.50.5
 starlette==1.10.0
