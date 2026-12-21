@@ -18,8 +18,9 @@
 исключены сознательно (`replay`/`replay_projection` входят ради
 reuse-пути 3.3 поверх `archive_semantics`).
 
-Точка входа образа — `python -m wdv3_server.cuda_service` (модуль уже в
-дереве). Рецепт один: **CPython 3.11 + CUDA 12.6** на базе
+Точка входа образа без аргументов ждёт сигнала остановки, не запуская API.
+Явные аргументы передаются без оболочки в `python -m wdv3_server.cuda_service`.
+Рецепт один: **CPython 3.11 + CUDA 12.6** на базе
 `python:3.11-slim`. Все RUN-шаги сборки закрыты от сети
 (`--network=none` в каждом RUN, включая smoke): digest базы зашит прямо
 в `FROM` Dockerfile (дословно тот же, что в `audit/pod_cuda_linux.lock`
@@ -41,9 +42,10 @@ bookworm или `libglib2.0-0t64` на trixie-базе, имя диктует в
 база), без glob по непроверенным файлам: список для `dpkg --unpack` строится
 только из записей `SHA256SUMS`, а сам файл `SHA256SUMS` привязан
 отдельным digest — `assemble` записывает его в основной контекст
-(`deb-sums.sha256` + поле манифеста `deb_sums_sha256`, опционально
-сверяется с внешним `--expected-deb-sums-sha256`), и stage подготовки
-базы сверяет digest бандла с этим пином до установки. Подмена бандла
+(`deb-sums.sha256` + поле манифеста `deb_sums_sha256`). Внешний
+`--expected-deb-sums-sha256` обязателен для `assemble` и admission-`verify`.
+Stage подготовки базы сверяет digest `SHA256SUMS` с `deb-sums.sha256`
+до установки. Подмена бандла
 вместе с его `SHA256SUMS` между verify и build поэтому отклоняется
 на сборке. После распаковки всех пакетов выполняются `dpkg --configure -a`,
 проверка пустого вывода `dpkg --audit` и `apt-get check`. Все эти команды

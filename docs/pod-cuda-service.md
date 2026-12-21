@@ -3,11 +3,9 @@
 `wdv3_server/cuda_service.py` — отдельная производственная точка
 входа для **одного закреплённого задания** tag или search поверх
 существующих фабрик `wdv3_server.inference.create_tag_app` /
-`create_search_app`. Имя модуля (`python -m wdv3_server.cuda_service`)
-передано разработчику образа; wiring в `Dockerfile` (COPY нового
-модуля и его зависимостей из inference-стека, ENTRYPOINT/CMD) — его
-сторона и этим изменением не делается: текущий образ по-прежнему
-стартует prepare-entrypoint из `__main__`.
+`create_search_app`. `Dockerfile.cuda` передаёт явно указанные аргументы
+этому модулю. Отдельный `Dockerfile` сохраняет prepare-entrypoint из
+`__main__`.
 
 ```sh
 python -m wdv3_server.cuda_service init  /run/secrets/pod.json /state/tag/jobs.sqlite
@@ -238,22 +236,53 @@ JSON с запретом дублирующихся ключей. Лишние �
   (`cu126`-колёса torch): совместимость площадки с CUDA проверяется
   до аренды отдельно (см. pod-server). Существующий prepare-
   `Dockerfile` ассертит Python 3.12 — это другая граница, не путать.
-- **Dockerfile.cuda ещё не существует** (нынешний `Dockerfile` —
-  prepare-образ с ENTRYPOINT `wdv3_server prepare`, он этим входом
-  не меняется). Будущий `Dockerfile.cuda` должен: пинить digest базы
-  CPython 3.11/CUDA 12.6 runtime; ставить колёса только по хэшам
-  (`--require-hashes`, без сети при сборке), включая CUDA-torch
-  (cu126), timm и ultralytics тех версий, на которые выдан
-  операторский version pin; копировать по allowlist
-  `cuda_service.py` вместе со всем inference-стеком (`inference*`,
-  `archive_stream`, `app`, `contract`, `journal`, `manifest`,
-  `prepare`, `delivery`, `receipts`, `runtime`, `uploads`) и
-  файловым closure из `version_pin` (Scripts- и manager-модули,
-  перечисленные там); запускаться от UID 10001 с ENTRYPOINT
-  `python -m wdv3_server.cuda_service`, CMD `serve
-  /run/secrets/pod.json /state/<role>/jobs.sqlite`; монтировать
-  `/state` приватным томом, секрет и веса — read-only; порт не
-  публиковать (доступ только через SSH-туннель на loopback).
+- **CUDA-образ:** [состав, сборка и ограничения](pod-cuda-image.md).
+  Runtime UID/GID — `10001:10001`; при явных аргументах entrypoint
+  заменяет себя штатным CLI, передавая аргументы без интерпретации оболочкой.
+
+## gpu.nz custom без аргументов (подготовка к 4.2.3)
+
+Без аргументов entrypoint ждёт `SIGTERM`/`SIGINT`: не запускает SSH,
+HTTP, CUDA или наблюдение за файлами. Доставка файлов сама по себе
+ничего не запускает. Условия надо подтвердить у провайдера **до оплаты**:
+
+- Custom должен загрузить точный новый `image@digest` (`linux/amd64`)
+  и предоставить SSH уже на стадии ожидания, с проверяемым ключом хоста,
+  привязанным к экземпляру. Нужны передача файлов, выполнение команд
+  под UID/GID `10001:10001` в том же контейнере и проброс loopback →
+  `127.0.0.1:8189` в его пространстве сети. Публичный порт API не нужен.
+- Нужен реальный приватный writable mount `/state` с достаточным диском,
+  UID/GID `10001:10001`, каталогами журнала и архива на том же mount
+  и заранее подготовленной оператором нессылочной непрезаписываемой
+  меткой `.wdv3-volume`. Внешние закреплённые веса и метаданные должны
+  быть доступны для чтения в `/models`, а конфиги — доставляться
+  приватно и читаться только уполномоченной ролью.
+- Нужны совместимый с CUDA 12.6 драйвер NVIDIA, доступ к GPU и видимый
+  конечный лимит RAM в cgroup. Для workspace требуется свободная
+  RAM сверх резерва 768 МиБ и достаточная VRAM; CPU fallback отсутствует.
+- Штатный `Rental` пока не передаёт `image` в запросе `template=custom`.
+  Ожидание в образе не решает этот блокер. Живой запуск требует
+  подтверждённого способа выбрать digest под действующим guard и сторожем,
+  с обязательными Stop и сверкой биллинга.
+
+После подтверждения привязки SSH, изоляции и полномочий доставить
+закреплённые модели и приватный init-конфиг (без `token` и `journal_id`).
+Внутри контейнера под указанным UID/GID:
+
+```sh
+python -m wdv3_server.cuda_service init /state/private/init.json /state/tag/jobs.sqlite
+```
+
+Сохранить выданный `journal_id`, доставить отдельный приватный serve-конфиг
+с этим ID и временным токеном; выполнить в том же контейнере:
+
+```sh
+python -m wdv3_server.cuda_service serve /state/private/serve.json /state/tag/jobs.sqlite
+```
+
+По закрытому туннелю проверить авторизованный `/v1/health`, поставить
+одно разрешённое задание через `/v1/jobs` и сверить сохранённый результат.
+Использовать проверенный новый digest после пересборки и публикации.
 
 ## Проверка
 

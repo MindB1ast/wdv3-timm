@@ -27,10 +27,11 @@ the fixed ALLOWLIST, an external manifest-digest mismatch (coordinated
 file+manifest substitution), or any tampered/missing/extra/secret-like
 or weight file raises ``BuildRefusal`` and publishes nothing.
 
-The image entrypoint is ``python -m wdv3_server.cuda_service``; that
-module is a required allowlist member (assembly refuses if it is
-missing), and the remaining pre-Linux-build gaps are documented in
-``docs/pod-cuda-image.md``.
+With no arguments, the image entrypoint waits for a stop signal without
+starting the API. Explicit arguments go directly to
+``python -m wdv3_server.cuda_service`` without a shell. That module is a
+required allowlist member (assembly refuses if it is missing), and the
+remaining pre-Linux-build gaps are documented in ``docs/pod-cuda-image.md``.
 """
 
 import argparse

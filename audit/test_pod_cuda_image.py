@@ -402,6 +402,53 @@ class PodCudaImageErrors(unittest.TestCase):
         self.assertLess(tmpdir_at, entry_at)
         self.assertEqual(text.count("ENV TMPDIR=/state"), 1)
 
+    def test_cuda_entrypoint_waits_without_args_and_passes_explicit_args(self):
+        import json
+        import os
+        import signal
+        import sys
+        from unittest.mock import patch
+
+        text = (Path(__file__).resolve().parents[1] / "wdv3_server"
+                / "Dockerfile.cuda").read_text("utf-8")
+        instructions = dict(line.split(" ", 1) for line in text.splitlines()
+                            if line.startswith(("ENTRYPOINT ", "CMD ")))
+        *launcher, code = json.loads(instructions["ENTRYPOINT"])
+        self.assertEqual(launcher, ["python", "-I", "-S", "-c"])
+        self.assertEqual(json.loads(instructions["CMD"]), [])
+        entrypoint = compile(code, "<cuda-entrypoint>", "exec")
+
+        for stop_signal in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(stop_signal=stop_signal), \
+                    patch.object(sys, "argv", ["-c"]), \
+                    patch.object(os, "execv") as launch, \
+                    patch.object(signal, "signal") as register, \
+                    patch.object(signal, "pause", create=True) as wait:
+                def stop_while_waiting():
+                    handlers = dict(call.args for call in register.call_args_list)
+                    self.assertEqual(set(handlers), {signal.SIGTERM, signal.SIGINT})
+                    handlers[stop_signal](stop_signal, None)
+
+                wait.side_effect = stop_while_waiting
+                with self.assertRaises(SystemExit) as stopped:
+                    exec(entrypoint, {})
+                self.assertEqual(stopped.exception.code, 0)
+                wait.assert_called_once_with()
+                launch.assert_not_called()
+
+        for args in (["--help"], ["init", "/state/init config.json", "/state/jobs.sqlite"],
+                     ["serve", "/state/serve;$(echo ignored).json", "/state/jobs.sqlite"],
+                     ["invalid-action"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["-c", *args]), \
+                    patch.object(os, "execv", side_effect=SystemExit(23)) as launch, \
+                    patch.object(signal, "signal") as register:
+                with self.assertRaises(SystemExit) as replaced:
+                    exec(entrypoint, {})
+                self.assertEqual(replaced.exception.code, 23)
+                launch.assert_called_once_with(
+                    sys.executable, [sys.executable, "-m", "wdv3_server.cuda_service", *args])
+                register.assert_not_called()
+
     def test_cuda_smoke_body_executes_and_enumeration_error_raises(self):
         # Execute the exact smoke body from Dockerfile.cuda (root token
         # substituted) on a temp fixture; inject a scandir failure for

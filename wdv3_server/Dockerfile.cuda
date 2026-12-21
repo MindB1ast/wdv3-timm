@@ -81,5 +81,7 @@ RUN --network=none HOME=/nonexistent-home python3 -c "import hashlib,os,stat; ex
 # Replay's spool lives deeper at /state/<plan.sha256>/export via an
 # explicit dir argument and never falls back to TMPDIR.
 ENV TMPDIR=/state
-ENTRYPOINT ["python", "-m", "wdv3_server.cuda_service"]
+# Custom runtimes may supply no arguments. Keep PID 1 idle, without
+# starting SSH or the API. Explicit arguments still go to the original CLI.
+ENTRYPOINT ["python", "-I", "-S", "-c", "import os, signal, sys\nif sys.argv[1:]:\n    os.execv(sys.executable, [sys.executable, '-m', 'wdv3_server.cuda_service', *sys.argv[1:]])\ndef stop(signum, frame):\n    sys.exit(0)\nsignal.signal(signal.SIGTERM, stop)\nsignal.signal(signal.SIGINT, stop)\nwhile True:\n    signal.pause()"]
 CMD []

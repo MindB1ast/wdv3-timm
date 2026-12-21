@@ -62,18 +62,22 @@ jobs:
           test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
           docker_root=$(docker info --format '{{.DockerRootDir}}')
           sudo df -h "$RUNNER_TEMP" "$docker_root"
-          # Remove only unused preinstalled SDKs from the disposable runner.
-          sudo rm -rf -- /usr/local/lib/android/sdk /usr/share/dotnet/sdk /opt/ghc /usr/share/swift
-          sudo df -h "$RUNNER_TEMP" "$docker_root"
-          runner_free=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1)
-          docker_free=$(sudo df -B1 --output=avail "$docker_root" | tail -n 1)
-          if (( runner_free < 9 * 1024**3 || docker_free < 22 * 1024**3 )); then
-            echo 'Insufficient disk space for CUDA wheels, image archive and Docker build.' >&2
-            exit 1
+          runner_device=$(stat -c %d "$RUNNER_TEMP")
+          docker_device=$(sudo stat -c %d "$docker_root")
+          enough_space() {
+            local runner_free docker_free
+            runner_free=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1) || return 1
+            docker_free=$(sudo df -B1 --output=avail "$docker_root" | tail -n 1) || return 1
+            (( runner_free >= 9 * 1024**3 && docker_free >= 22 * 1024**3 )) &&
+              { [[ "$runner_device" != "$docker_device" ]] || (( docker_free >= 30 * 1024**3 )); }
+          }
+          if ! enough_space; then
+            # Remove only unused preinstalled SDKs from the disposable runner.
+            sudo rm -rf -- /usr/local/lib/android/sdk /usr/share/dotnet/sdk /opt/ghc /usr/share/swift
+            sudo df -h "$RUNNER_TEMP" "$docker_root"
           fi
-          if [[ "$(stat -c %d "$RUNNER_TEMP")" == "$(sudo stat -c %d "$docker_root")" ]] &&
-             (( docker_free < 30 * 1024**3 )); then
-            echo 'Insufficient shared disk space for the wheelhouse, image archive and Docker build.' >&2
+          if ! enough_space; then
+            echo 'Insufficient disk space for CUDA wheels, image archive and Docker build.' >&2
             exit 1
           fi
           work=$(mktemp -d "$RUNNER_TEMP/wdv3-cuda.XXXXXX")
@@ -148,6 +152,48 @@ jobs:
           assert not torch.cuda.is_available()
           print(f"Runtime smoke passed: torch {torch.__version__}, CUDA {torch.version.cuda}")
           '
+          container=''
+          trap 'if [[ -n "$container" ]]; then timeout 10s docker rm -f "$container" >/dev/null || true; fi' EXIT
+          runtime_args=(--pull=never --network=none --read-only
+                        --tmpfs /state:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700)
+          container=$(docker create "${runtime_args[@]}" "$image")
+          timeout 15s docker start "$container" >/dev/null
+          timeout 15s docker exec -i "$container" python -I -S - <<'PY'
+          import os
+          import signal
+          import time
+          from pathlib import Path
+
+          os.kill(1, 0)
+          deadline = time.monotonic() + 5
+          term = 1 << (signal.SIGTERM - 1)
+          while True:
+              status = dict(line.split(":", 1) for line in Path("/proc/1/status").read_text().splitlines())
+              if int(status["SigCgt"], 16) & term:
+                  break
+              if time.monotonic() >= deadline:
+                  raise RuntimeError("PID 1 did not install a SIGTERM handler")
+              time.sleep(0.1)
+          for table in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+              if table.name == "tcp6" and not table.exists():
+                  continue
+              assert all(row.split()[3] != "0A" for row in table.read_text().splitlines()[1:]), table
+          for row in Path("/proc/net/unix").read_text().splitlines()[1:]:
+              assert not int(row.split()[3], 16) & 0x10000, "listening Unix socket"
+          PY
+          timeout 10s docker kill --signal=SIGTERM "$container" >/dev/null
+          exit_code=$(timeout 15s docker wait "$container")
+          test "$exit_code" = 0
+          timeout 10s docker rm "$container" >/dev/null
+          container=''
+
+          container=$(docker create "${runtime_args[@]}" "$image" --help)
+          help=$(timeout 20s docker start --attach "$container")
+          grep -F 'usage: wdv3_server.cuda_service' <<< "$help"
+          grep -F '{init,serve}' <<< "$help"
+          timeout 10s docker rm "$container" >/dev/null
+          container=''
+
           archive="$RUNNER_TEMP/$ARCHIVE_RELATIVE"
           mkdir -m 700 -- "$(dirname "$archive")"
           docker image save "$image" | gzip -1 > "$archive"
@@ -176,7 +222,25 @@ jobs:
       - name: Make room for the archive and loaded image
         run: |
           test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
-          sudo rm -rf -- /usr/local/lib/android/sdk /usr/share/dotnet/sdk /opt/ghc /usr/share/swift
+          docker_root=$(docker info --format '{{.DockerRootDir}}')
+          sudo df -h "$RUNNER_TEMP" "$docker_root"
+          runner_device=$(stat -c %d "$RUNNER_TEMP")
+          docker_device=$(sudo stat -c %d "$docker_root")
+          enough_space() {
+            local runner_free docker_free
+            runner_free=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1) || return 1
+            docker_free=$(sudo df -B1 --output=avail "$docker_root" | tail -n 1) || return 1
+            (( runner_free >= 9 * 1024**3 && docker_free >= 16 * 1024**3 )) &&
+              { [[ "$runner_device" != "$docker_device" ]] || (( docker_free >= 25 * 1024**3 )); }
+          }
+          if ! enough_space; then
+            sudo rm -rf -- /usr/local/lib/android/sdk /usr/share/dotnet/sdk /opt/ghc /usr/share/swift
+            sudo df -h "$RUNNER_TEMP" "$docker_root"
+          fi
+          if ! enough_space; then
+            echo 'Insufficient disk space to restore and load the CUDA image.' >&2
+            exit 1
+          fi
       - name: Restore this run's image
         id: restore
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
