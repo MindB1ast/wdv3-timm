@@ -14,21 +14,29 @@ defaults:
   run:
     shell: bash
 
+env:
+  IMAGE_REPO: ghcr.io/mindb1ast/wdv3-cuda
+  IMAGE_SOURCE: https://github.com/MindB1ast/wdv3-timm
+  DOCKER_CONTEXT: default
+  ARCHIVE_RELATIVE: wdv3-cuda-transfer/image.tar.gz
+
 jobs:
-  publish:
+  build:
     if: >-
       github.repository == 'MindB1ast/wdv3-timm' &&
       toJSON(github.event.repository.private) == 'false' &&
-      !github.event.deleted
+      !github.event.deleted &&
+      contains(github.event.head_commit.message, '[build-wdv3-cuda]')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
       contents: read
-      packages: write
+    outputs:
+      archive_sha: ${{ steps.image.outputs.archive_sha }}
+      cache_key: ${{ steps.image.outputs.cache_key }}
+      config: ${{ steps.image.outputs.config }}
+      manifest: ${{ steps.inputs.outputs.manifest }}
     env:
-      IMAGE_REPO: ghcr.io/mindb1ast/wdv3-cuda
-      IMAGE_SOURCE: https://github.com/MindB1ast/wdv3-timm
-      DOCKER_CONTEXT: default
       BUILDX_BUILDER: default
       BUILDX_GIT_INFO: "0"
       BUILDX_GIT_LABELS: "0"
@@ -41,25 +49,11 @@ jobs:
         id: request
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          workflow=.github/workflows/wdv3-cuda.yml
           subject=$(git log -1 --format=%s)
           if [[ "$subject" == *'[build-wdv3-cuda]' ]]; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           else
-            before=$(jq -er '.before | select(test("^[0-9a-f]{40}$"))' "$GITHUB_EVENT_PATH")
-            if [[ "$before" == 0000000000000000000000000000000000000000 ]]; then
-              changed=$workflow
-            else
-              if ! git cat-file -e "$before^{commit}" 2>/dev/null; then
-                git fetch --no-tags --depth=1 "$IMAGE_SOURCE.git" "$before"
-              fi
-              changed=$(git diff --name-only "$before" "$GITHUB_SHA" -- "$workflow")
-            fi
-            if [[ -n "$changed" ]]; then
-              echo 'build=true' >> "$GITHUB_OUTPUT"
-            else
-              echo 'No WDV3 CUDA build requested.' >> "$GITHUB_STEP_SUMMARY"
-            fi
+            echo 'No WDV3 CUDA build requested.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Reserve space for BuildKit and the wheelhouse
         if: steps.request.outputs.build == 'true'
@@ -73,13 +67,13 @@ jobs:
           sudo df -h "$RUNNER_TEMP" "$docker_root"
           runner_free=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1)
           docker_free=$(sudo df -B1 --output=avail "$docker_root" | tail -n 1)
-          if (( runner_free < 5 * 1024**3 || docker_free < 22 * 1024**3 )); then
-            echo 'Insufficient disk space for CUDA wheels and Docker build.' >&2
+          if (( runner_free < 9 * 1024**3 || docker_free < 22 * 1024**3 )); then
+            echo 'Insufficient disk space for CUDA wheels, image archive and Docker build.' >&2
             exit 1
           fi
           if [[ "$(stat -c %d "$RUNNER_TEMP")" == "$(sudo stat -c %d "$docker_root")" ]] &&
-             (( docker_free < 26 * 1024**3 )); then
-            echo 'Insufficient shared disk space for both the wheelhouse and Docker build.' >&2
+             (( docker_free < 30 * 1024**3 )); then
+            echo 'Insufficient shared disk space for the wheelhouse, image archive and Docker build.' >&2
             exit 1
           fi
           work=$(mktemp -d "$RUNNER_TEMP/wdv3-cuda.XXXXXX")
@@ -154,33 +148,100 @@ jobs:
           assert not torch.cuda.is_available()
           print(f"Runtime smoke passed: torch {torch.__version__}, CUDA {torch.version.cuda}")
           '
+          archive="$RUNNER_TEMP/$ARCHIVE_RELATIVE"
+          mkdir -m 700 -- "$(dirname "$archive")"
+          docker image save "$image" | gzip -1 > "$archive"
+          size=$(stat -c '%s' "$archive")
+          (( size > 0 && size < 9 * 1024**3 ))
+          checksum=$(sha256sum "$archive")
+          archive_sha=${checksum%% *}
+          echo "archive_sha=$archive_sha" >> "$GITHUB_OUTPUT"
+          echo "cache_key=wdv3-cuda-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$archive_sha" >> "$GITHUB_OUTPUT"
           echo "config=$config" >> "$GITHUB_OUTPUT"
+      - name: Save verified image for the publishing job
+        if: steps.image.outputs.archive_sha != ''
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ runner.temp }}/${{ env.ARCHIVE_RELATIVE }}
+          key: ${{ steps.image.outputs.cache_key }}
+
+  publish:
+    needs: build
+    if: needs.build.outputs.cache_key != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      packages: write
+    steps:
+      - name: Make room for the archive and loaded image
+        run: |
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          sudo rm -rf -- /usr/local/lib/android/sdk /usr/share/dotnet/sdk /opt/ghc /usr/share/swift
+      - name: Restore this run's image
+        id: restore
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ runner.temp }}/${{ env.ARCHIVE_RELATIVE }}
+          key: ${{ needs.build.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - name: Verify the exact archive and load a single image
+        env:
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+          CONFIG_DIGEST: ${{ needs.build.outputs.config }}
+        run: |
+          test "$CACHE_HIT" = true
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$CONFIG_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          archive="$RUNNER_TEMP/$ARCHIVE_RELATIVE"
+          [[ -f "$archive" && ! -L "$archive" ]]
+          size=$(stat -c '%s' "$archive")
+          (( size > 0 && size < 9 * 1024**3 ))
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum --check
+
+          image="$IMAGE_REPO:sha-$GITHUB_SHA"
+          tar -xOzf - manifest.json < "$archive" | jq -es --arg image "$image" \
+            'length == 1 and (.[0] | type == "array" and length == 1 and .[0].RepoTags == [$image])'
+          docker image load --input "$archive"
+          test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" \
+            = "$CONFIG_DIGEST linux/amd64 10001:10001"
       - name: Publish and reconcile the GHCR digest
-        if: steps.image.outputs.config != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CONFIG_DIGEST: ${{ steps.image.outputs.config }}
-          CONTEXT_DIGEST: ${{ steps.inputs.outputs.manifest }}
-          WORK: ${{ steps.workspace.outputs.path }}
+          CONFIG_DIGEST: ${{ needs.build.outputs.config }}
+          CONTEXT_DIGEST: ${{ needs.build.outputs.manifest }}
         run: |
           image="$IMAGE_REPO:sha-$GITHUB_SHA"
-          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$CONFIG_DIGEST"
+          work=$(mktemp -d "$RUNNER_TEMP/wdv3-ghcr.XXXXXX")
           export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/wdv3-ghcr.XXXXXX")
-          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$DOCKER_CONFIG"' EXIT
+          DOCKER_CONFIG="$work/docker"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           unset GITHUB_TOKEN
 
-          docker image push --platform=linux/amd64 "$image" | tee "$WORK/push.log"
-          digest=$(awk -v tag="sha-$GITHUB_SHA:" '$1 == tag && $2 == "digest:" { print $3 }' "$WORK/push.log")
+          docker image push "$image" | tee "$work/push.log"
+          digest=$(awk -v tag="sha-$GITHUB_SHA:" '$1 == tag && $2 == "digest:" { print $3 }' "$work/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           pinned="$IMAGE_REPO@$digest"
-          docker buildx imagetools inspect --raw "$image" > "$WORK/tag.json"
-          docker buildx imagetools inspect --raw "$pinned" > "$WORK/manifest.json"
-          sha=$(sha256sum "$WORK/manifest.json")
+          docker buildx imagetools inspect --raw "$image" > "$work/tag.json"
+          docker buildx imagetools inspect --raw "$pinned" > "$work/manifest.json"
+          sha=$(sha256sum "$work/manifest.json")
           test "sha256:${sha%% *}" = "$digest"
-          cmp "$WORK/tag.json" "$WORK/manifest.json"
-          jq -e --arg config "$CONFIG_DIGEST" '.schemaVersion == 2 and .config.digest == $config' "$WORK/manifest.json"
+          cmp "$work/tag.json" "$work/manifest.json"
+          manifest="$work/manifest.json"
+          if jq -e 'has("manifests")' "$manifest" >/dev/null; then
+            # Some image stores wrap a single manifest in an index.
+            child=$(jq -er '
+              select(.schemaVersion == 2 and (.manifests | length) == 1)
+              | .manifests[0] | select(.platform.os == "linux" and .platform.architecture == "amd64")
+              | .digest | select(test("^sha256:[0-9a-f]{64}$"))
+            ' "$manifest")
+            manifest="$work/child.json"
+            docker buildx imagetools inspect --raw "$IMAGE_REPO@$child" > "$manifest"
+            sha=$(sha256sum "$manifest")
+            test "sha256:${sha%% *}" = "$child"
+          fi
+          jq -e --arg config "$CONFIG_DIGEST" '.schemaVersion == 2 and .config.digest == $config' "$manifest"
 
           {
             printf '### WDV3 CUDA image\n\n'
