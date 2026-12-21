@@ -136,10 +136,10 @@ pydantic/anyio), остальные пины взаимно сверены ск�
 
 ## Команды (Linux, из корня репозитория)
 
+Отдельная [подготовка deb-бандла через Buildx](pod-cuda-bundles.md)
+даёт каталог `.deb` с `SHA256SUMS` и внешний пин; она выполняется до сборки.
+
 ```bash
-# Отдельно на Linux-хосте: подготовить каталог .deb из Debian snapshot
-# (libgl1 с libglvnd0/libglx*, glib с учётом ABI базы, libgomp1 и всё
-# транзитивное замыкание apt) и рядом SHA256SUMS по этим файлам.
 .venv/bin/python -B -m audit.pod_cuda_image assemble \
   --context /tmp/pod-cuda-ctx --wheels /path/to/wheelhouse \
   --debs /path/to/deb-bundle --python 3.11 \
@@ -210,8 +210,8 @@ FROM, build-arg для базы не существует.)
    Linux-цели ещё не проверены — первая сборка на хосте это
    подтверждает или lock переснимается.
 3. **.deb-бандл ещё не подготовлен:** точное замыкание Debian snapshot
-   для `libgl1/libglib2.0-0/libgomp1` на slim-базе (имена файлов и
-   версии) предстоит собрать на Linux-хосте; до этого assemble без
+    для `libgl1/libglib2.0-0t64/libgomp1` на trixie-базе (имена файлов и
+    версии) предстоит собрать через Buildx на Linux-хосте; до этого assemble без
    валидного бандла честно отказывает. Python/pip в slim-базе
    присутствуют — предположений о ПО `nvidia/cuda` образ не делает.
 4. **cp312 заблокирован** (см. выше); `transformers`, который

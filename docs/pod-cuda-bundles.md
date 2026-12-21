@@ -6,6 +6,47 @@
 закреплённой базы. Реализацию даёт новый `audit/pod_cuda_bundles.py`;
 существующие lock'и не меняются.
 
+## Если не хватает только deb-бандла: Buildx (1.2.1 / 1.7)
+
+На собственном Linux с настроенным непривилегированным Buildx/BuildKit
+запустите из корня репозитория (каталог вывода и файл записи должны
+отсутствовать; Python-окружение — с `psutil`):
+
+```bash
+# Добавьте --execute для сборки; без флага выводится только план.
+python3 -B -m audit.pod_cuda_debs \
+  --snapshot-date 20261218T000000Z --suite 13 \
+  --debs "$HOME/wdv3-bundles/debs" \
+  --record "$HOME/wdv3-bundles/record/debs-preparation.json"
+```
+
+Для текущего digest `audit/pod_cuda_linux.lock` публичные OCI-метаданные
+показывают `linux/amd64`, Python `3.11.18-slim-trixie` и Debian rootfs от
+2026-12-18. Buildx берёт базу из lock, а внутри сверяются Debian 13 и
+amd64. Для этого снимка HEAD к `InRelease` у `trixie`, `trixie-updates`
+и `trixie-security` вернул HTTP 200 после редиректа; проверка подписей
+происходит уже в APT с Debian keyring из базы. При смене digest базы
+сверьте suite и дату её Debian rootfs.
+
+Buildx получает через stdin только сгенерированный Dockerfile
+(`docker buildx build … -`, без файлового контекста). Загрузка идёт
+только на подготовительном этапе: APT по подписанным метаданным
+вычисляет транзитивное замыкание относительно реального `dpkg/status`
+закреплённой базы. Затем на свежей той же базе проверяется полная
+установка `--network=none --no-download` из полученных файлов.
+Экспортируются только `.deb`. Сокет Docker и репозиторий внутрь сборки
+не передаются; `sudo` и привилегированный режим не требуются. Перед
+запуском Docker CLI проверяется резерв 768 МиБ на машине запуска;
+для отдельного builder проверьте доступную память и на нём.
+
+После успешного экспорта каталог получает `SHA256SUMS`, а отдельная
+запись — `deb_sums_sha256`, который нужно сохранить вне бандла и
+передать в `audit.pod_cuda_image assemble` и `verify` как
+`--expected-deb-sums-sha256`. Перед финальной сборкой отдельно убедитесь,
+что закреплённая база есть в кэше используемого builder. Подготовка
+wheelhouse и финальный `Dockerfile.cuda` в этот шаг не входят.
+Реальный прогон Buildx для этого снимка ещё не подтверждён.
+
 ## Принципы
 
 - **Dry-run по умолчанию.** Без `--execute` команда только печатает план
@@ -115,19 +156,19 @@
   --wheelhouse /srv/wdv3-bundles/wheelhouse \
   --debs /srv/wdv3-bundles/debs \
   --record /srv/wdv3-bundles/record/preparation.json \
-  --snapshot-date 20250101T000000Z --suite 12
+  --snapshot-date 20261218T000000Z --suite 13
 
 # Реальное выполнение (только Linux, CPython 3.11):
 .venv/bin/python -B -m audit.pod_cuda_bundles \
   --wheelhouse /srv/wdv3-bundles/wheelhouse \
   --debs /srv/wdv3-bundles/debs \
   --record /srv/wdv3-bundles/record/preparation.json \
-  --snapshot-date 20250101T000000Z --suite 12 --execute
+  --snapshot-date 20261218T000000Z --suite 13 --execute
 ```
 
 Дальше запись используется как обычно: `deb_sums_sha256` из неё —
 `--expected-deb-sums-sha256` для `audit.pod_cuda_image assemble`, а
-`manifest_sha256` оттуда же — для admission-`verify`.
+  `manifest_sha256` из результата `assemble` — для admission-`verify`.
 
 ## Что не доказано без реального Linux
 
@@ -136,8 +177,8 @@
   (имена/версии `.deb` под suite базы).
 - `pip download` локальной версии torch `2.7.1+cu126` с extra-index
   cu126 и хэшами из lock внутри базы.
-- Suite закреплённого digest базы (сверяется оператором до запуска;
-  внутри контейнера есть повторная проверка по os-release).
+- Suite закреплённого digest известен по публичным метаданным OCI;
+  проверка по `/etc/os-release` внутри контейнера ещё не выполнена.
 - Тесты здесь — только план и отказы на заглушках (fake runner, фейковый
   lock): ни загрузок, ни установки, ни Docker, ни аренды при разработке
   не выполнялось; маршрут считается подготовленным к Linux-прогону, а

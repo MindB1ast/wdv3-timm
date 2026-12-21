@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import unittest
@@ -17,7 +18,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from Scripts.low_ram_monitor import LowRamMonitor, LowRamRefusal
-from audit import pod_cuda_bundles
+from audit import pod_cuda_bundles, pod_cuda_debs
 from audit.pod_cuda_bundles import (
     BundleRefusal, UncertainPublication, _glib_package, prepare)
 from audit.pod_cuda_image import _select_debs
@@ -110,6 +111,77 @@ def _stub_runner(wheel_bodies, deb_bodies, tamper_wheel=None, deb_hook=None,
 
     runner.calls = calls
     return runner
+
+
+class PodCudaDebsBuildx(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.debs = self.root / "buildx" / "debs"
+        self.record = self.root / "buildx" / "record" / "debs-preparation.json"
+
+    def test_buildx_debs_plan_has_no_filesystem_context(self):
+        plan = pod_cuda_debs.prepare(debs=self.debs, record=self.record)
+        command = plan["command"]
+        self.assertEqual(command[:3], ["docker", "buildx", "build"])
+        self.assertEqual(command[-1], "-")
+        self.assertNotIn("--build-context", command)
+        self.assertNotIn("--allow", command)
+        self.assertNotIn("--secret", command)
+        dockerfile = plan["stdin"]
+        base = pod_cuda_bundles.load_lock()[0]["base"]
+        self.assertIn(f"FROM {base} AS download", dockerfile)
+        self.assertIn(f"FROM {base} AS checked", dockerfile)
+        self.assertIn("Suites: trixie trixie-updates", dockerfile)
+        self.assertIn("Suites: trixie-security", dockerfile)
+        self.assertIn("debian/20261218T000000Z", dockerfile)
+        self.assertIn("Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg", dockerfile)
+        self.assertIn("Dir::State::status=/var/lib/dpkg/status", dockerfile)
+        self.assertIn("APT::Update::Error-Mode=any update", dockerfile)
+        self.assertIn("AllowUnauthenticated=false", dockerfile)
+        self.assertIn("RUN --network=none apt-get install -y --no-download", dockerfile)
+        self.assertIn("COPY --from=checked /debs/ /", dockerfile)
+        self.assertFalse(self.debs.parent.exists())
+
+    @patch.object(pod_cuda_bundles, "_rename_noreplace", _fake_rename_noreplace)
+    def test_buildx_debs_publishes_separate_pin_only_after_success(self):
+        _, _, bodies = _fake_lock(self.root, glib="libglib2.0-0t64")
+
+        def fake_build(command, dockerfile, stage):
+            self.assertIn("libglib2.0-0t64", dockerfile)
+            self.assertEqual(command[command.index("--output") + 1],
+                             f"type=local,dest={stage}")
+            self.assertFalse(self.debs.exists())
+            self.assertFalse(self.record.exists())
+            for name, body in bodies.items():
+                (stage / name).write_bytes(body)
+
+        def failed_build(command, dockerfile, stage):
+            fake_build(command, dockerfile, stage)
+            raise subprocess.CalledProcessError(1, command)
+
+        args = {"debs": self.debs, "record": self.record, "execute": True}
+        with self.assertRaises(subprocess.CalledProcessError):
+            pod_cuda_debs.prepare(**args, runner=failed_build)
+        self.assertFalse(self.debs.exists())
+        self.assertFalse(self.record.exists())
+        self.assertEqual(list(self.debs.parent.glob(".debs-stage-*")), [])
+
+        result = pod_cuda_debs.prepare(**args, runner=fake_build)["record"]
+        record = json.loads(self.record.read_text("utf-8"))
+        self.assertEqual(result, record)
+        pin = record["deb_sums_sha256"]
+        self.assertEqual(record["debs"], _select_debs(self.debs, pin))
+        self.assertEqual(set(record["debs"]), set(bodies))
+        with self.assertRaisesRegex(BundleRefusal, "already exists"):
+            pod_cuda_debs.prepare(**args, runner=fake_build)
+
+    def test_buildx_runner_refuses_low_ram_before_starting_docker(self):
+        refusal = LowRamRefusal("reserve_below_minimum", "low RAM", {})
+        with patch.object(LowRamMonitor, "preflight", side_effect=refusal), \
+                patch.object(pod_cuda_debs.subprocess, "run") as docker:
+            with self.assertRaises(LowRamRefusal):
+                pod_cuda_debs._run_buildx(["docker"], "FROM scratch\n", self.root)
+        docker.assert_not_called()
 
 
 class PodCudaBundles(unittest.TestCase):

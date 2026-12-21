@@ -143,12 +143,15 @@ def _validate_snapshot_date(value):
 
 def _sources_content(snapshot_date, suite):
     """deb822 source (``.sources``), signed by the Debian archive keyring."""
-    return (
+    name = _SUITE_NAME[suite]
+    return "\n".join(
         "Types: deb\n"
-        f"URIs: https://snapshot.debian.org/archive/debian/{snapshot_date}\n"
-        f"Suites: {_SUITE_NAME[suite]}\n"
+        f"URIs: https://snapshot.debian.org/archive/{archive}/{snapshot_date}/\n"
+        f"Suites: {suites}\n"
         "Components: main\n"
         "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n"
+        for archive, suites in (("debian", f"{name} {name}-updates"),
+                                ("debian-security", f"{name}-security"))
     )
 
 
@@ -180,30 +183,39 @@ def _suite_check_command(base, suite):
             f"grep -qx 'VERSION_ID=\"{suite}\"' /etc/os-release"]
 
 
-def _debs_command(base, debs_host, input_host, suite, glib):
+def _download_debs_script(suite, glib):
     # Check-Valid-Until is relaxed only for this invocation against the
     # single pinned historical snapshot (its Release is expired by
     # construction); signature verification is never relaxed
     # (AllowUnauthenticated=false + Signed-By keyring stay mandatory).
     apt_common = ("-o Dir::State=/apt-state -o Dir::Cache=/apt-cache "
+                  "-o Dir::State::status=/var/lib/dpkg/status "
                   "-o Dir::Etc::sourcelist=/record/snapshot.sources "
                   "-o Dir::Etc::sourceparts=- "
                   "-o APT::Get::AllowUnauthenticated=false "
+                  "-o Acquire::AllowInsecureRepositories=false "
+                  "-o Acquire::AllowWeakRepositories=false "
+                  "-o Acquire::AllowDowngradeToInsecureRepositories=false "
+                  "-o Acquire::Languages=none "
                   "-o Acquire::Check-Valid-Until=false")
-    script = (
+    return (
         "test \"$(dpkg --print-architecture)\" = amd64 && "
         f"grep -qx 'VERSION_ID=\"{suite}\"' /etc/os-release && "
-        "test -f /usr/share/keyrings/debian-archive-keyring.gpg && "
+        "test -s /usr/share/keyrings/debian-archive-keyring.gpg && "
+        "test -s /var/lib/dpkg/status && "
         "mkdir -p /apt-state/lists/partial /apt-cache/archives/partial && "
-        f"apt-get {apt_common} update && "
+        f"apt-get {apt_common} -o APT::Update::Error-Mode=any update && "
         f"apt-get {apt_common} install --download-only -y "
         f"--no-install-recommends libgl1 {glib} libgomp1 && "
         "cp /apt-cache/archives/*.deb /debs/"
     )
+
+
+def _debs_command(base, debs_host, input_host, suite, glib):
     return [*_DOCKER_BASE,
-            "-v", f"{debs_host}:/debs",
-            "-v", f"{input_host}:/record:ro",
-            base, "bash", "-c", script]
+             "-v", f"{debs_host}:/debs",
+             "-v", f"{input_host}:/record:ro",
+             base, "bash", "-c", _download_debs_script(suite, glib)]
 
 
 def plan(lock, *, wheelhouse, debs, record, snapshot_date, suite="12"):
@@ -531,6 +543,30 @@ def _collect_debs(staged_debs):
     return hashes
 
 
+def _publish_record(record, preparation):
+    """Publish the independent pin as the final no-clobber commit marker."""
+    fd, tmp_name = tempfile.mkstemp(prefix=".preparation-", dir=record.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(preparation, sort_keys=True, indent=1) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(tmp_name, record)
+    finally:
+        try:
+            Path(tmp_name).unlink(missing_ok=True)
+        except OSError:
+            pass
+    try:
+        _fsync_dir(record.parent)
+    except OSError as error:
+        raise UncertainPublication(
+            "record linked but record-parent fsync failed; bundles "
+            "and record are kept and the outcome is uncertain -- "
+            "reconcile manually before reuse (docs/pod-cuda-bundles.md)"
+        ) from error
+
+
 def prepare(lock_path=DEFAULT_LOCK, *, wheelhouse, debs, record,
             snapshot_date, suite="12", execute=False, runner=None):
     """Dry-run by default; with execute=True prepare, verify, publish bundles."""
@@ -566,7 +602,6 @@ def prepare(lock_path=DEFAULT_LOCK, *, wheelhouse, debs, record,
     # never mounted, so foreign files beside the record cannot leak in.
     inputs = stage_wheels = stage_debs = None
     staging = []  # (path, identity, parent) for identity-verified cleanup
-    record_linked = False
     try:
         inputs = Path(tempfile.mkdtemp(prefix="pod-cuda-input-"))
         staging.append((inputs, _path_identity(inputs), inputs.parent))
@@ -618,30 +653,7 @@ def prepare(lock_path=DEFAULT_LOCK, *, wheelhouse, debs, record,
         # for operator reconciliation, per the commit-marker contract.
         _publish_dir(stage_wheels, wheelhouse)
         _publish_dir(stage_debs, debs)
-        fd, tmp_name = tempfile.mkstemp(prefix=".preparation-", dir=record.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(json.dumps(preparation, sort_keys=True, indent=1) + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.link(tmp_name, record)  # atomic claim: refuses if record exists
-            record_linked = True
-        finally:
-            try:
-                Path(tmp_name).unlink(missing_ok=True)
-            except OSError:
-                pass  # post-link tmp removal must not fail a committed run
-        try:
-            _fsync_dir(record.parent)
-        except OSError as error:
-            # Record is already linked: bundles+record stay (no rollback),
-            # but durability of that link is unconfirmed -- an explicit
-            # uncertain outcome, not a silent success.
-            raise UncertainPublication(
-                "record linked but record-parent fsync failed; bundles "
-                "and record are kept and the outcome is uncertain -- "
-                "reconcile manually before reuse (docs/pod-cuda-bundles.md)"
-            ) from error
+        _publish_record(record, preparation)
     finally:
         # Cleanup scope is staging only, identity-verified per entry:
         # stages already renamed into place no longer exist at these
