@@ -60,8 +60,8 @@ DEB_SUMS_PIN_NAME = "deb-sums.sha256"
 # Required native groups by .deb filename prefix (any one prefix per
 # group satisfies it). glib is libglib2.0-0 on bookworm and
 # libglib2.0-0t64 on trixie-era bases; libglx0 is satisfied by the mesa
-# provider. The full transitive closure must be in the bundle -- apt
-# --no-download fails closed at build if anything is missing.
+# provider. The full transitive closure must be in the bundle: offline
+# dpkg configuration and apt-get check must both succeed at build time.
 _DEB_REQUIRED_GROUPS = (
     ("libgl1_",),
     ("libglvnd0_",),

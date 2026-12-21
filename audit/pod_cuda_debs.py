@@ -31,7 +31,14 @@ def _dockerfile(base, suite, snapshot_date):
         f"> /record/snapshot.sources && {download}\n"
         f"FROM {base} AS checked\n"
         "COPY --from=download /debs/ /debs/\n"
-        "RUN --network=none apt-get install -y --no-download /debs/*.deb\n"
+        # Match Dockerfile.cuda's offline checks; this stage has only the
+        # authenticated downloads copied from the preceding stage.
+        "RUN --network=none dpkg --unpack /debs/*.deb && "
+        "dpkg --configure -a && "
+        'audit_output="$(dpkg --audit)" && '
+        'if [ -n "$audit_output" ]; then '
+        """printf '%s\\n' "$audit_output" >&2; exit 1; fi && """
+        "apt-get check\n"
         "FROM scratch\n"
         "COPY --from=checked /debs/ /\n"
     )

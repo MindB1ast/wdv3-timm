@@ -350,9 +350,21 @@ class PodCudaImageErrors(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / "wdv3_server"
                 / "Dockerfile.cuda").read_text("utf-8")
         self.assertIn(f"FROM {_load_lock()[0]['base']} AS prepared-base", text)
-        self.assertIn("deb-sums.sha256", text)
-        self.assertIn("$(awk '{print \"/debs/\" $2}' /debs/SHA256SUMS)", text)
-        self.assertNotIn("/debs/libgl1_*.", text)
+        native_stage = text.split("\nFROM prepared-base\n", 1)[0].replace("\\\n", "")
+        self.assertIn(
+            "RUN --network=none --mount=type=bind,from=debs,target=/debs,readonly",
+            native_stage,
+        )
+        self.assertIn(
+            'test "$(sha256sum /debs/SHA256SUMS | cut -d\' \' -f1)" = '
+            '"$(cat /tmp/deb-sums.sha256)" && cd /debs && sha256sum --strict -c SHA256SUMS && '
+            'packages="$(awk \'{print "/debs/" $2}\' /debs/SHA256SUMS)" && '
+            'dpkg --unpack $packages && dpkg --configure -a && '
+            'audit_output="$(dpkg --audit)" && if [ -n "$audit_output" ]; then '
+            """printf '%s\\n' "$audit_output" >&2; exit 1; fi && apt-get check""",
+            " ".join(native_stage.split()),
+        )
+        self.assertNotIn("apt-get install", native_stage)
         self.assertNotIn("apt-get update", text)
         self.assertNotIn("PYTHON_BASE", text)
         self.assertIn('RUN --network=none python3 -c "import torch', text)

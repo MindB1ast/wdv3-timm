@@ -27,8 +27,13 @@ FROM python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5
 COPY deb-sums.sha256 /tmp/deb-sums.sha256
 RUN --network=none --mount=type=bind,from=debs,target=/debs,readonly \
     test "$(sha256sum /debs/SHA256SUMS | cut -d' ' -f1)" = "$(cat /tmp/deb-sums.sha256)" && \
-    cd /debs && sha256sum -c SHA256SUMS && \
-    apt-get install -y --no-download $(awk '{print "/debs/" $2}' /debs/SHA256SUMS)
+    cd /debs && sha256sum --strict -c SHA256SUMS && \
+    packages="$(awk '{print "/debs/" $2}' /debs/SHA256SUMS)" && \
+    dpkg --unpack $packages && \
+    dpkg --configure -a && \
+    audit_output="$(dpkg --audit)" && \
+    if [ -n "$audit_output" ]; then printf '%s\n' "$audit_output" >&2; exit 1; fi && \
+    apt-get check
 
 FROM prepared-base
 WORKDIR /app

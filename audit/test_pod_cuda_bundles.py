@@ -138,7 +138,14 @@ class PodCudaDebsBuildx(unittest.TestCase):
         self.assertIn("Dir::State::status=/var/lib/dpkg/status", dockerfile)
         self.assertIn("APT::Update::Error-Mode=any update", dockerfile)
         self.assertIn("AllowUnauthenticated=false", dockerfile)
-        self.assertIn("RUN --network=none apt-get install -y --no-download", dockerfile)
+        checked = dockerfile.split(" AS checked\n", 1)[1]
+        self.assertIn(
+            "RUN --network=none dpkg --unpack /debs/*.deb && dpkg --configure -a && "
+            'audit_output="$(dpkg --audit)" && if [ -n "$audit_output" ]; then '
+            """printf '%s\\n' "$audit_output" >&2; exit 1; fi && apt-get check\n""",
+            checked,
+        )
+        self.assertNotIn("apt-get install", checked)
         self.assertIn("COPY --from=checked /debs/ /", dockerfile)
         self.assertFalse(self.debs.parent.exists())
 
