@@ -1,0 +1,7 @@
+FROM ghcr.io/mindb1ast/wdv3-cuda@sha256:e48f9e658fdf35cacfe4d6d65259e9b0c638687cd9965a6106692bc75f5c6679
+
+COPY --chown=0:0 --chmod=0444 cuda_autotest.py /opt/wdv3-autotest.py
+ENV HOME=/tmp TMPDIR=/tmp
+USER 10001:10001
+ENTRYPOINT ["python", "-IBu", "/opt/wdv3-autotest.py"]
+CMD []

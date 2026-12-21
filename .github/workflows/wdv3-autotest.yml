@@ -1,0 +1,208 @@
+name: WDV3 autonomous CUDA test image
+
+on:
+  push:
+    branches: [experiment/dataset-manager]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE_REPO: ghcr.io/mindb1ast/wdv3-cuda
+  BASE_IMAGE: ghcr.io/mindb1ast/wdv3-cuda@sha256:e48f9e658fdf35cacfe4d6d65259e9b0c638687cd9965a6106692bc75f5c6679
+  BUILDKIT_IMAGE: moby/buildkit@sha256:1e110c71d389d6d24f67b9438e2f7b8da749a6ff407b22a1631e025c95599368
+  IMAGE_SOURCE: https://github.com/MindB1ast/wdv3-timm
+  CONTEXT_NAME: wdv3-autotest-context
+  SOURCE_DATE_EPOCH: "0"
+  DOCKER_CONTEXT: default
+  BUILDX_GIT_INFO: "0"
+  BUILDX_GIT_LABELS: "0"
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'MindB1ast/wdv3-timm' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      !github.event.deleted &&
+      contains(github.event.head_commit.message, '[build-wdv3-autotest]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      cache_key: ${{ steps.context.outputs.cache_key }}
+      dockerfile_sha: ${{ steps.context.outputs.dockerfile_sha }}
+      script_sha: ${{ steps.context.outputs.script_sha }}
+      config: ${{ steps.image.outputs.config }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Stage the two checked inputs
+        id: context
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          subject=$(git log -1 --format=%s)
+          if [[ "$subject" != *'[build-wdv3-autotest]' ]]; then
+            exit 0
+          fi
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          context="$RUNNER_TEMP/$CONTEXT_NAME"
+          mkdir -m 700 "$context"
+          install -m 644 wdv3_server/Dockerfile.autotest "$context/Dockerfile"
+          install -m 644 audit/cuda_autotest.py "$context/cuda_autotest.py"
+          cd "$context"
+          grep -Fx "FROM $BASE_IMAGE" Dockerfile
+          for file in Dockerfile cuda_autotest.py; do
+            size=$(stat -c '%s' "$file")
+            (( size > 0 && size <= 128 * 1024 ))
+          done
+          dockerfile_sha=$(sha256sum Dockerfile)
+          script_sha=$(sha256sum cuda_autotest.py)
+          echo "dockerfile_sha=${dockerfile_sha%% *}" >> "$GITHUB_OUTPUT"
+          echo "script_sha=${script_sha%% *}" >> "$GITHUB_OUTPUT"
+          echo "cache_key=wdv3-autotest-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${dockerfile_sha%% *}-${script_sha%% *}" >> "$GITHUB_OUTPUT"
+      - name: Build and verify the autonomous entrypoint
+        id: image
+        if: steps.context.outputs.cache_key != ''
+        run: |
+          context="$RUNNER_TEMP/$CONTEXT_NAME"
+          cd "$context"
+          touch -d "@$SOURCE_DATE_EPOCH" Dockerfile cuda_autotest.py
+          image="$IMAGE_REPO:autotest-$GITHUB_SHA"
+          # The classic Docker store's built-in exporter does not rewrite layer timestamps.
+          docker buildx create --name wdv3-autotest --driver docker-container \
+            --driver-opt "image=$BUILDKIT_IMAGE" "$DOCKER_CONTEXT"
+          docker buildx build --builder wdv3-autotest --platform=linux/amd64 --network=none \
+            --provenance=false --sbom=false --output type=docker,rewrite-timestamp=true \
+            --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+            --label "org.opencontainers.image.source=$IMAGE_SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image" .
+          config=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$config" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" \
+            = 'linux/amd64 10001:10001'
+
+          cidfile="$RUNNER_TEMP/wdv3-autotest.cid"
+          trap 'if [[ -s "$cidfile" ]]; then timeout 10s docker rm -f "$(cat "$cidfile")" >/dev/null 2>&1 || true; fi' EXIT
+          runtime=(--rm --cidfile "$cidfile" --pull=never --read-only
+                   --tmpfs /tmp:rw,nosuid,nodev,mode=1777)
+          timeout --kill-after=10s 12m docker run "${runtime[@]}" --network=bridge "$image" --ci-check \
+            | tee "$RUNNER_TEMP/wdv3-autotest-cpu.log"
+          rm -f -- "$cidfile"
+          sed -n 's/^WDV3_AUTOTEST_V1 //p' "$RUNNER_TEMP/wdv3-autotest-cpu.log" | jq -es '
+            length == 1 and (.[0] | .ok == true and .device == "cpu" and .model == "wd-vit-v3"
+              and .classes == 10861 and (.scores_sha256 | test("^[0-9a-f]{64}$"))
+              and (.ms | type == "number" and . >= 0 and . <= 600000 and floor == .)
+              and .torch == "2.7.1+cu126" and .cuda == "12.6")
+          '
+
+          status=0
+          timeout --kill-after=5s 45s docker run "${runtime[@]}" --network=none "$image" \
+            > "$RUNNER_TEMP/wdv3-autotest-no-gpu.log" || status=$?
+          cat "$RUNNER_TEMP/wdv3-autotest-no-gpu.log"
+          test "$status" = 1
+          sed -n 's/^WDV3_AUTOTEST_V1 //p' "$RUNNER_TEMP/wdv3-autotest-no-gpu.log" | jq -es '
+            . == [{"ok":false,"stage":"device"}]
+          '
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+      - name: Save only the two verified build inputs
+        if: steps.image.outputs.config != ''
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            ${{ runner.temp }}/${{ env.CONTEXT_NAME }}/Dockerfile
+            ${{ runner.temp }}/${{ env.CONTEXT_NAME }}/cuda_autotest.py
+          key: ${{ steps.context.outputs.cache_key }}
+
+  publish:
+    needs: build
+    if: needs.build.outputs.config != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        id: restore
+        with:
+          path: |
+            ${{ runner.temp }}/${{ env.CONTEXT_NAME }}/Dockerfile
+            ${{ runner.temp }}/${{ env.CONTEXT_NAME }}/cuda_autotest.py
+          key: ${{ needs.build.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - name: Rebuild without running the application
+        env:
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+          DOCKERFILE_SHA: ${{ needs.build.outputs.dockerfile_sha }}
+          SCRIPT_SHA: ${{ needs.build.outputs.script_sha }}
+          CONFIG_DIGEST: ${{ needs.build.outputs.config }}
+        run: |
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test "$CACHE_HIT" = true
+          [[ "$DOCKERFILE_SHA" =~ ^[0-9a-f]{64}$ && "$SCRIPT_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$CONFIG_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cd "$RUNNER_TEMP/$CONTEXT_NAME"
+          test "$(find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort)" = $'Dockerfile\ncuda_autotest.py'
+          for file in Dockerfile cuda_autotest.py; do
+            [[ -f "$file" && ! -L "$file" ]]
+            size=$(stat -c '%s' "$file")
+            (( size > 0 && size <= 128 * 1024 ))
+            chmod 644 "$file"
+          done
+          printf '%s  Dockerfile\n%s  cuda_autotest.py\n' "$DOCKERFILE_SHA" "$SCRIPT_SHA" | sha256sum --check
+          touch -d "@$SOURCE_DATE_EPOCH" Dockerfile cuda_autotest.py
+          image="$IMAGE_REPO:autotest-$GITHUB_SHA"
+          docker buildx create --name wdv3-autotest --driver docker-container \
+            --driver-opt "image=$BUILDKIT_IMAGE" "$DOCKER_CONTEXT"
+          docker buildx build --builder wdv3-autotest --platform=linux/amd64 --network=none \
+            --provenance=false --sbom=false --output type=docker,rewrite-timestamp=true \
+            --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+            --label "org.opencontainers.image.source=$IMAGE_SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image" .
+          test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" \
+            = "$CONFIG_DIGEST linux/amd64 10001:10001"
+      - name: Publish and verify the public digest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONFIG_DIGEST: ${{ needs.build.outputs.config }}
+        run: |
+          tag="autotest-$GITHUB_SHA"
+          image="$IMAGE_REPO:$tag"
+          work=$(mktemp -d "$RUNNER_TEMP/wdv3-autotest-ghcr.XXXXXX")
+          export DOCKER_CONFIG="$work/docker"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GITHUB_TOKEN
+          docker image push "$image" | tee "$work/push.log"
+          docker logout ghcr.io
+          digest=$(awk -v tag="$tag:" '$1 == tag && $2 == "digest:" { print $3 }' "$work/push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          pinned="$IMAGE_REPO@$digest"
+          docker buildx imagetools inspect --raw "$image" > "$work/tag.json"
+          docker buildx imagetools inspect --raw "$pinned" > "$work/manifest.json"
+          sha=$(sha256sum "$work/manifest.json")
+          test "sha256:${sha%% *}" = "$digest"
+          cmp "$work/tag.json" "$work/manifest.json"
+          manifest="$work/manifest.json"
+          if jq -e 'has("manifests")' "$manifest" >/dev/null; then
+            child=$(jq -er '
+              select(.schemaVersion == 2 and (.manifests | length) == 1)
+              | .manifests[0] | select(.platform.os == "linux" and .platform.architecture == "amd64")
+              | .digest | select(test("^sha256:[0-9a-f]{64}$"))
+            ' "$manifest")
+            manifest="$work/child.json"
+            docker buildx imagetools inspect --raw "$IMAGE_REPO@$child" > "$manifest"
+            sha=$(sha256sum "$manifest")
+            test "sha256:${sha%% *}" = "$child"
+          fi
+          jq -e --arg config "$CONFIG_DIGEST" '.schemaVersion == 2 and .config.digest == $config' "$manifest"
+          printf '### WDV3 autonomous test image\n\n- Tag: `%s`\n- Public image: `%s`\n' \
+            "$image" "$pinned" >> "$GITHUB_STEP_SUMMARY"
