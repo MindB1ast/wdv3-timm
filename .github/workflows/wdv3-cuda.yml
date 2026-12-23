@@ -36,6 +36,7 @@ jobs:
       archive_sha: ${{ steps.image.outputs.archive_sha }}
       cache_key: ${{ steps.image.outputs.cache_key }}
       config: ${{ steps.image.outputs.config }}
+      tag: ${{ steps.image.outputs.tag }}
       manifest: ${{ steps.inputs.outputs.manifest }}
     env:
       BUILDX_BUILDER: default
@@ -54,6 +55,9 @@ jobs:
           if [[ "$subject" == *'[build-wdv3-runtime]' ]]; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
             echo 'runtime=true' >> "$GITHUB_OUTPUT"
+            if [[ "$subject" =~ \[publish-runtime:([0-9a-f]{64})\] ]]; then
+              echo "runtime_config=sha256:${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            fi
             if [[ "$subject" == *'[clean]'* ]]; then
               echo 'clean=true' >> "$GITHUB_OUTPUT"
             fi
@@ -147,7 +151,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/wdv3-layers
           key: runtime-amd64-v1-${{ steps.inputs.outputs.debs }}-${{ hashFiles('audit/pod_cuda_linux.lock', 'wdv3_server/Dockerfile.cuda') }}
-      - name: Build and verify standalone runtime without publishing
+      - name: Build and verify standalone runtime
         if: steps.request.outputs.runtime == 'true'
         env:
           WORK: ${{ steps.workspace.outputs.path }}
@@ -161,12 +165,12 @@ jobs:
           else
             flags=(--cache-to "type=local,dest=$cache,mode=min")
           fi
-          image="wdv3-runtime:sha-$GITHUB_SHA"
+          image="$IMAGE_REPO:runtime-sha-$GITHUB_SHA"
           docker buildx build --builder runtime-builder --target wdv3-runtime \
             --platform=linux/amd64 --load --network=none --provenance=false --sbom=false \
             --build-context "wheels=$WORK/wheels" --build-context "debs=$WORK/debs" \
-            "${flags[@]}" -t "$image" -f "$WORK/context/Dockerfile.cuda" "$WORK/context"
-          docker run --rm --network=none --read-only --tmpfs /tmp \
+            "${flags[@]}" --metadata-file "$WORK/build.json" -t "$image" -f "$WORK/context/Dockerfile.cuda" "$WORK/context"
+          docker run --rm --pull=never --network=none --read-only --tmpfs /tmp \
             -e "LOCK_SHA=$(sha256sum "$WORK/context/requirements-cuda.lock" | cut -d' ' -f1)" \
             -v "$GITHUB_WORKSPACE/audit/pod_release_remote.py:/check.py:ro" \
             --entrypoint python3 "$image" -IB -c '
@@ -185,7 +189,6 @@ jobs:
           key: runtime-amd64-v1-${{ steps.inputs.outputs.debs }}-${{ hashFiles('audit/pod_cuda_linux.lock', 'wdv3_server/Dockerfile.cuda') }}
       - name: Build offline and smoke-test the loaded CUDA image
         if: steps.request.outputs.build == 'true' && steps.request.outputs.runtime != 'true'
-        id: image
         env:
           WORK: ${{ steps.workspace.outputs.path }}
         run: |
@@ -262,6 +265,23 @@ jobs:
           timeout 10s docker rm "$container" >/dev/null
           container=''
 
+      - name: Package only the approved and tested image
+        if: steps.request.outputs.build == 'true' && (steps.request.outputs.runtime != 'true' || steps.request.outputs.runtime_config != '')
+        id: image
+        env:
+          WORK: ${{ steps.workspace.outputs.path }}
+          RUNTIME_CONFIG: ${{ steps.request.outputs.runtime_config }}
+        run: |
+          config=$(jq -er '."containerimage.config.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$WORK/build.json")
+          tag="sha-$GITHUB_SHA"
+          if [[ -n "$RUNTIME_CONFIG" ]]; then
+            test "$config" = "$RUNTIME_CONFIG"
+            tag="runtime-sha-$GITHUB_SHA"
+          fi
+          image="$IMAGE_REPO:$tag"
+          test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" \
+            = "$config linux/amd64 10001:10001"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           archive="$RUNNER_TEMP/$ARCHIVE_RELATIVE"
           mkdir -m 700 -- "$(dirname "$archive")"
           docker image save "$image" | gzip -1 > "$archive"
@@ -282,6 +302,8 @@ jobs:
   publish:
     needs: build
     if: needs.build.outputs.cache_key != ''
+    env:
+      IMAGE_TAG: ${{ needs.build.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -330,7 +352,8 @@ jobs:
           (( size > 0 && size < 9 * 1024**3 ))
           printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum --check
 
-          image="$IMAGE_REPO:sha-$GITHUB_SHA"
+          [[ "$IMAGE_TAG" == "sha-$GITHUB_SHA" || "$IMAGE_TAG" == "runtime-sha-$GITHUB_SHA" ]]
+          image="$IMAGE_REPO:$IMAGE_TAG"
           tar -xOzf - manifest.json < "$archive" | jq -es --arg image "$image" \
             'length == 1 and (.[0] | type == "array" and length == 1 and .[0].RepoTags == [$image])'
           docker image load --input "$archive"
@@ -342,7 +365,7 @@ jobs:
           CONFIG_DIGEST: ${{ needs.build.outputs.config }}
           CONTEXT_DIGEST: ${{ needs.build.outputs.manifest }}
         run: |
-          image="$IMAGE_REPO:sha-$GITHUB_SHA"
+          image="$IMAGE_REPO:$IMAGE_TAG"
           work=$(mktemp -d "$RUNNER_TEMP/wdv3-ghcr.XXXXXX")
           export DOCKER_CONFIG
           DOCKER_CONFIG="$work/docker"
@@ -352,7 +375,7 @@ jobs:
           unset GITHUB_TOKEN
 
           docker image push "$image" | tee "$work/push.log"
-          digest=$(awk -v tag="sha-$GITHUB_SHA:" '$1 == tag && $2 == "digest:" { print $3 }' "$work/push.log")
+          digest=$(awk -v tag="$IMAGE_TAG:" '$1 == tag && $2 == "digest:" { print $3 }' "$work/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           pinned="$IMAGE_REPO@$digest"
           docker buildx imagetools inspect --raw "$image" > "$work/tag.json"
