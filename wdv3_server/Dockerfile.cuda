@@ -35,7 +35,7 @@ RUN --network=none --mount=type=bind,from=debs,target=/debs,readonly \
     if [ -n "$audit_output" ]; then printf '%s\n' "$audit_output" >&2; exit 1; fi && \
     apt-get check
 
-FROM prepared-base
+FROM prepared-base AS cuda-deps
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
@@ -50,6 +50,18 @@ RUN --network=none --mount=type=bind,from=wheels,target=/wheels,readonly \
     python3 -m pip install --no-cache-dir --no-index --only-binary=:all: --require-hashes \
       --find-links=/wheels -r /tmp/requirements-cuda.lock && \
     python3 -m pip check
+
+# Operator image. The provider supplies the SSH/SFTP transport and writable home.
+FROM cuda-deps AS wdv3-runtime
+RUN --network=none install -Dm644 /tmp/requirements-cuda.lock /usr/local/share/wdv3/requirements-cuda.lock && \
+    install -d -o 10001 -g 10001 -m 0700 /home/wdv3 && \
+    command -v flock && command -v timeout && \
+    python3 -IB -c "import torch, cv2, tarfile; assert torch.version.cuda == '12.6' and hasattr(tarfile, 'data_filter')"
+ENV HOME=/home/wdv3
+USER 10001:10001
+CMD ["sleep", "infinity"]
+
+FROM cuda-deps
 COPY app/ /app/
 # Context modes depend on the assembling umask (0600/0700 under 077)
 # and COPY preserves them under root, which the runtime user could

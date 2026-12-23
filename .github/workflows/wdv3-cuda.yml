@@ -26,7 +26,8 @@ jobs:
       github.repository == 'MindB1ast/wdv3-timm' &&
       toJSON(github.event.repository.private) == 'false' &&
       !github.event.deleted &&
-      contains(github.event.head_commit.message, '[build-wdv3-cuda]')
+      (contains(github.event.head_commit.message, '[build-wdv3-cuda]') ||
+       contains(github.event.head_commit.message, '[build-wdv3-runtime]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -50,7 +51,13 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           subject=$(git log -1 --format=%s)
-          if [[ "$subject" == *'[build-wdv3-cuda]' ]]; then
+          if [[ "$subject" == *'[build-wdv3-runtime]' ]]; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+            echo 'runtime=true' >> "$GITHUB_OUTPUT"
+            if [[ "$subject" == *'[clean]'* ]]; then
+              echo 'clean=true' >> "$GITHUB_OUTPUT"
+            fi
+          elif [[ "$subject" == *'[build-wdv3-cuda]' ]]; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           else
             echo 'No WDV3 CUDA build requested.' >> "$GITHUB_STEP_SUMMARY"
@@ -86,6 +93,13 @@ jobs:
         if: steps.request.outputs.build == 'true'
         with:
           python-version: "3.11"
+      - name: Restore locked wheel downloads
+        if: steps.request.outputs.runtime == 'true' && steps.request.outputs.clean != 'true'
+        id: wheel_cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ runner.temp }}/wdv3-wheels
+          key: runtime-wheels-amd64-v1-${{ hashFiles('audit/pod_cuda_linux.lock') }}
       - name: Prepare and verify pinned inputs
         if: steps.request.outputs.build == 'true'
         id: inputs
@@ -96,7 +110,11 @@ jobs:
           docker pull --platform=linux/amd64 "$base"
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$base")" = linux/amd64
 
-          python -B -m audit.pod_standalone_wheels --download "$WORK/wheels" --seconds 3600
+          wheel_args=()
+          if [[ '${{ steps.request.outputs.runtime }}' == true && '${{ steps.request.outputs.clean }}' != true ]]; then
+            wheel_args=(--cache "$RUNNER_TEMP/wdv3-wheels")
+          fi
+          python -B -m audit.pod_standalone_wheels --download "$WORK/wheels" --seconds 3600 "${wheel_args[@]}"
           python -m venv "$WORK/venv"
           # The downloader checks the name and SHA-256 of every wheel, including psutil.
           "$WORK/venv/bin/python" -m pip install --no-index --no-deps --no-cache-dir "$WORK"/wheels/psutil-*.whl
@@ -115,8 +133,58 @@ jobs:
             --expected-manifest-sha256 "$manifest_pin" | tee "$WORK/verification.json"
           jq -e '.admission and .wheels_checked and .debs_checked and .wheels == 72' "$WORK/verification.json"
           echo "manifest=$manifest_pin" >> "$GITHUB_OUTPUT"
+          echo "debs=$deb_pin" >> "$GITHUB_OUTPUT"
+      - name: Save verified wheel downloads
+        if: steps.request.outputs.runtime == 'true' && steps.request.outputs.clean != 'true' && steps.wheel_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ runner.temp }}/wdv3-wheels
+          key: runtime-wheels-amd64-v1-${{ hashFiles('audit/pod_cuda_linux.lock') }}
+      - name: Restore runtime layers
+        if: steps.request.outputs.runtime == 'true' && steps.request.outputs.clean != 'true'
+        id: layers
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ runner.temp }}/wdv3-layers
+          key: runtime-amd64-v1-${{ steps.inputs.outputs.debs }}-${{ hashFiles('audit/pod_cuda_linux.lock', 'wdv3_server/Dockerfile.cuda') }}
+      - name: Build and verify standalone runtime without publishing
+        if: steps.request.outputs.runtime == 'true'
+        env:
+          WORK: ${{ steps.workspace.outputs.path }}
+        run: |
+          docker buildx create --name runtime-builder --driver docker-container
+          cache="$RUNNER_TEMP/wdv3-layers"
+          if [[ '${{ steps.request.outputs.clean }}' == true ]]; then
+            flags=(--no-cache)
+          elif [[ '${{ steps.layers.outputs.cache-hit }}' == true ]]; then
+            flags=(--cache-from "type=local,src=$cache")
+          else
+            flags=(--cache-to "type=local,dest=$cache,mode=min")
+          fi
+          image="wdv3-runtime:sha-$GITHUB_SHA"
+          docker buildx build --builder runtime-builder --target wdv3-runtime \
+            --platform=linux/amd64 --load --network=none --provenance=false --sbom=false \
+            --build-context "wheels=$WORK/wheels" --build-context "debs=$WORK/debs" \
+            "${flags[@]}" -t "$image" -f "$WORK/context/Dockerfile.cuda" "$WORK/context"
+          docker run --rm --network=none --read-only --tmpfs /tmp \
+            -e "LOCK_SHA=$(sha256sum "$WORK/context/requirements-cuda.lock" | cut -d' ' -f1)" \
+            -v "$GITHUB_WORKSPACE/audit/pod_release_remote.py:/check.py:ro" \
+            --entrypoint python3 "$image" -IB -c '
+          import os, pathlib, runpy, torch, cv2
+          assert os.getuid() == 10001 and torch.version.cuda == "12.6"
+          assert not list(pathlib.Path("/app").iterdir())
+          helper = runpy.run_path("/check.py")
+          assert helper["diagnose"](pathlib.Path("/tmp/wdv3"))["ready"]
+          print(helper["image_sha"]({"requirements-cuda.lock": os.environ["LOCK_SHA"]}))
+          '
+      - name: Save runtime layers after smoke test
+        if: steps.request.outputs.runtime == 'true' && steps.request.outputs.clean != 'true' && steps.layers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ runner.temp }}/wdv3-layers
+          key: runtime-amd64-v1-${{ steps.inputs.outputs.debs }}-${{ hashFiles('audit/pod_cuda_linux.lock', 'wdv3_server/Dockerfile.cuda') }}
       - name: Build offline and smoke-test the loaded CUDA image
-        if: steps.request.outputs.build == 'true'
+        if: steps.request.outputs.build == 'true' && steps.request.outputs.runtime != 'true'
         id: image
         env:
           WORK: ${{ steps.workspace.outputs.path }}

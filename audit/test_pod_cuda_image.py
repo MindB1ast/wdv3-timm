@@ -350,7 +350,14 @@ class PodCudaImageErrors(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / "wdv3_server"
                 / "Dockerfile.cuda").read_text("utf-8")
         self.assertIn(f"FROM {_load_lock()[0]['base']} AS prepared-base", text)
-        native_stage = text.split("\nFROM prepared-base\n", 1)[0].replace("\\\n", "")
+        native_stage, stages = text.split("\nFROM prepared-base AS cuda-deps\n", 1)
+        native_stage = native_stage.replace("\\\n", "")
+        runtime, server = stages.split("\nFROM cuda-deps\n", 1)
+        self.assertIn("FROM cuda-deps AS wdv3-runtime", runtime)
+        self.assertIn("/usr/local/share/wdv3/requirements-cuda.lock", runtime)
+        self.assertIn("USER 10001:10001", runtime)
+        self.assertNotIn("COPY app/", runtime)
+        self.assertIn("COPY app/", server)
         self.assertIn(
             "RUN --network=none --mount=type=bind,from=debs,target=/debs,readonly",
             native_stage,
@@ -378,7 +385,7 @@ class PodCudaImageErrors(unittest.TestCase):
         # readability as USER 10001 with an unusable HOME.
         copy_at = text.index("COPY app/ /app/")
         norm_at = text.index("find /app -type d -exec chmod 0755")
-        user_at = text.index("USER 10001:10001")
+        user_at = text.index("USER 10001:10001", copy_at)
         self.assertLess(copy_at, norm_at)
         self.assertLess(norm_at, user_at)
         self.assertIn("find /app -type f -exec chmod 0644", text)
